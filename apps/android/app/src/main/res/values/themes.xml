@@ -1,3 +1,11 @@
 <resources>
-    <style name="Theme.TrxVerified" parent="Theme.Material3.DayNight" />
+    <style name="Theme.TrxVerified" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/trx_accent</item>
+        <item name="colorOnPrimary">@color/trx_accent_text</item>
+        <item name="colorSurface">@color/trx_surface</item>
+        <item name="colorOnSurface">@color/trx_text</item>
+        <item name="android:windowBackground">@color/trx_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

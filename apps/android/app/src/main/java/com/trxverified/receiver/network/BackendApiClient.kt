@@ -56,16 +56,58 @@ class BackendApiClient(
 
         return try {
             client.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
                 when {
                     response.isSuccessful -> ApiDeliveryResult.Success
                     response.code == 401 || response.code == 403 || response.code == 400 ->
-                        ApiDeliveryResult.PermanentError("HTTP ${response.code}: ${response.message}")
+                        ApiDeliveryResult.PermanentError(
+                            formatHttpError(response.code, response.message, rawBody)
+                        )
                     else ->
-                        ApiDeliveryResult.RetryableError("HTTP ${response.code}: ${response.message}")
+                        ApiDeliveryResult.RetryableError(
+                            formatHttpError(response.code, response.message, rawBody)
+                        )
                 }
             }
         } catch (ex: Exception) {
             ApiDeliveryResult.RetryableError(ex.message ?: "Network failure")
         }
+    }
+
+    /** Performs a quick HTTPS health check against GET /api/health to verify connectivity. */
+    fun checkHealth(baseUrl: String): ApiDeliveryResult {
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        if (!cleanUrl.startsWith("https://")) {
+            return ApiDeliveryResult.PermanentError("HTTPS URL required")
+        }
+        val request = Request.Builder()
+            .url("$cleanUrl/api/health")
+            .get()
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    ApiDeliveryResult.Success
+                } else {
+                    ApiDeliveryResult.RetryableError(
+                        formatHttpError(response.code, response.message, rawBody)
+                    )
+                }
+            }
+        } catch (ex: Exception) {
+            ApiDeliveryResult.RetryableError(ex.message ?: "Network failure")
+        }
+    }
+
+    private fun formatHttpError(code: Int, statusMessage: String, rawBody: String): String {
+        val apiDetail = runCatching {
+            val root = JSONObject(rawBody)
+            root.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: root.optString("message").takeIf { it.isNotBlank() }
+        }.getOrNull()
+        val detail = apiDetail ?: statusMessage
+        return "HTTP $code: $detail"
     }
 }

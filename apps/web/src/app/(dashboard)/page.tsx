@@ -1,125 +1,335 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { formatMinorUnits } from '@trxverified/shared';
+import { ArrowRight, Check, Copy } from 'lucide-react';
+import type { PaymentSubmission } from '@trxverified/shared';
 import { StatusBadge } from '@/components/StatusBadge';
+import {
+  LEDGER_SPLASH_EVENT,
+  LiquidLedger,
+  type LiquidLedgerHandle,
+} from '@/components/ui/LiquidLedger';
+import { useThemeMode } from '@/components/ui/ThemeContext';
+import { formatBdtLakh } from '@/lib/format-money';
+import {
+  MOCK_ATTENTION_QUEUE,
+  type AttentionPreviewItem,
+} from '@/lib/mock-data';
 import type { DashboardSummaryData } from '@/lib/services/dashboard-service';
 
 export default function DashboardOverviewPage() {
+  const { isLiquid } = useThemeMode();
+  const ledgerRef = useRef<LiquidLedgerHandle | null>(null);
   const [summary, setSummary] = useState<DashboardSummaryData | null>(null);
+  const [attentionRows, setAttentionRows] = useState<AttentionPreviewItem[]>([]);
+  const [usingMockAttention, setUsingMockAttention] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/dashboard/summary')
-      .then((res) => res.json())
-      .then((json) => {
-        if (json.success) setSummary(json.data);
-        else setError(json.error?.message ?? 'Failed to load summary');
+    let active = true;
+
+    Promise.all([
+      fetch('/api/dashboard/summary').then((res) => res.json()),
+      fetch('/api/submissions?limit=5').then((res) => res.json()).catch(() => null),
+    ])
+      .then(([sumJson, subJson]) => {
+        if (!active) return;
+        if (sumJson.success) {
+          setSummary(sumJson.data);
+        } else {
+          setError(sumJson.error?.message ?? 'Failed to load summary');
+        }
+
+        if (subJson?.success && Array.isArray(subJson.data?.items) && subJson.data.items.length > 0) {
+          const mapped: AttentionPreviewItem[] = (subJson.data.items as PaymentSubmission[])
+            .slice(0, 5)
+            .map((sub) => ({
+              id: sub.id,
+              submissionId: sub.submission_id,
+              payerName: sub.name,
+              trxId: sub.submitted_trx_id || 'MISSING',
+              provider: sub.provider,
+              amountMinor: sub.submitted_amount,
+              status: sub.verification_status,
+            }));
+          setAttentionRows(mapped);
+          setUsingMockAttention(false);
+        } else {
+          setAttentionRows(MOCK_ATTENTION_QUEUE);
+          setUsingMockAttention(true);
+        }
       })
-      .catch(() => setError('Unable to reach dashboard summary API'));
+      .catch(() => {
+        if (active) setError('Unable to reach dashboard summary API');
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
+
+  function copyTrx(trxId: string, rowId: string) {
+    if (!trxId || trxId === 'MISSING') return;
+    navigator.clipboard?.writeText(trxId).catch(() => {});
+    setCopiedId(rowId);
+    window.setTimeout(() => {
+      setCopiedId((curr) => (curr === rowId ? null : curr));
+    }, 1500);
+  }
+
+  function handlePrimaryCtaClick() {
+    ledgerRef.current?.splash(0.82, 16);
+    window.dispatchEvent(new CustomEvent(LEDGER_SPLASH_EVENT));
+  }
 
   if (error) {
     return (
-      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-400">
+      <div
+        role="alert"
+        className="trx-panel border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-200"
+      >
         {error}
       </div>
     );
   }
 
   if (!summary) {
-    return <div className="text-sm text-[var(--text-muted)]">Loading authoritative metrics...</div>;
+    return (
+      <div className="trx-panel p-6 text-sm text-[var(--text-muted)]">
+        Loading authoritative metrics...
+      </div>
+    );
   }
 
-  const statCards = [
-    { label: 'Total Orders', value: summary.overview.totalOrders },
-    { label: 'Total Submissions', value: summary.overview.totalSubmissions },
-    { label: 'Incoming Transactions', value: summary.overview.totalIncomingTransactions },
-    { label: 'Verified Transactions', value: summary.overview.verifiedTransactions },
-    { label: 'Pending Transactions', value: summary.overview.pendingTransactions },
-    { label: 'Needs Review', value: summary.overview.needsReviewTransactions },
-    { label: 'Duplicate Claims', value: summary.overview.duplicateTransactions },
-    { label: 'Unmatched Incoming', value: summary.overview.unmatchedIncomingTransactions },
+  const statTiles = [
+    { label: 'Total Orders', value: summary.overview.totalOrders, href: '/orders' },
+    { label: 'Total Submissions', value: summary.overview.totalSubmissions, href: '/submissions' },
+    { label: 'Incoming Events', value: summary.overview.totalIncomingTransactions, href: '/incoming' },
+    { label: 'Verified Payments', value: summary.overview.verifiedTransactions, href: '/submissions' },
+    { label: 'Pending Verification', value: summary.overview.pendingTransactions, href: '/review' },
+    { label: 'Needs Review', value: summary.overview.needsReviewTransactions, href: '/review' },
+    { label: 'Duplicate Claims', value: summary.overview.duplicateTransactions, href: '/review' },
+    { label: 'Unmatched Incoming', value: summary.overview.unmatchedIncomingTransactions, href: '/incoming' },
   ];
 
-  const financialCards = [
-    { label: 'Total Expected', amount: summary.financial.totalExpectedMinor },
-    { label: 'Total Verified', amount: summary.financial.totalVerifiedMinor },
-    { label: 'Total Due', amount: summary.financial.totalDueMinor },
-    { label: 'Partially Paid', amount: summary.financial.partiallyPaidMinor },
-    { label: 'Overpaid', amount: summary.financial.overpaidMinor },
-  ];
+  const reviewTotal =
+    summary.overview.needsReviewTransactions +
+    summary.overview.duplicateTransactions +
+    summary.overview.pendingTransactions;
+
+  const syncTotal = Math.max(
+    1,
+    summary.sync.syncedCount + summary.sync.pendingCount + summary.sync.failedCount
+  );
+  const syncedPct = Math.round((summary.sync.syncedCount / syncTotal) * 100);
+  const pendingPct = Math.round((summary.sync.pendingCount / syncTotal) * 100);
+  const failedPct = Math.max(0, 100 - syncedPct - pendingPct);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Operations Overview</h1>
+    <div className="space-y-5">
+      {/* Header */}
+      <header className="trx-enter flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-[-0.02em]">Operations Overview</h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Live verification &amp; reconciliation state from Supabase PostgreSQL
+            Live verification &amp; reconciliation state · 72h matching window
           </p>
         </div>
-        <div className="flex gap-2">
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="trx-panel-sub inline-flex items-center gap-2 px-3 py-1.5 font-mono text-xs text-[var(--text-muted)]">
+            <span className="relative flex h-2 w-2">
+              <span className="trx-live-ring absolute inline-flex h-full w-full rounded-full bg-[var(--accent)]" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--accent)]" />
+            </span>
+            <span>PostgreSQL Live</span>
+          </div>
+
           <Link
             href="/review"
-            className="rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500"
+            onClick={handlePrimaryCtaClick}
+            className="trx-cta px-4 py-2 text-sm"
           >
-            Open Manual Review ({summary.overview.needsReviewTransactions + summary.overview.duplicateTransactions})
+            <span>Open Manual Review ({reviewTotal})</span>
+            <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
+      </header>
+
+      {/* Signature Liquid Ledger Strip */}
+      <div className="trx-enter" style={{ animationDelay: '45ms' }}>
+        <LiquidLedger
+          ref={ledgerRef}
+          totalExpectedMinor={summary.financial.totalExpectedMinor}
+          totalVerifiedMinor={summary.financial.totalVerifiedMinor}
+          totalDueMinor={summary.financial.totalDueMinor}
+          partiallyPaidMinor={summary.financial.partiallyPaidMinor}
+          overpaidMinor={summary.financial.overpaidMinor}
+          isLiquid={isLiquid}
+        />
       </div>
 
-      {/* Overview Stats */}
-      <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {statCards.map((c) => (
-          <div
-            key={c.label}
-            className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
+      {/* 4x2 Pipeline Glass Tiles (numbers only, zero decorative icon boxes) */}
+      <section
+        aria-label="Pipeline metrics"
+        className="trx-enter grid grid-cols-2 gap-3.5 sm:grid-cols-4"
+        style={{ animationDelay: '90ms' }}
+      >
+        {statTiles.map((tile) => (
+          <Link
+            key={tile.label}
+            href={tile.href}
+            className="trx-panel block p-4 hover:border-[var(--accent)]/50"
           >
-            <p className="text-xs font-medium text-[var(--text-muted)]">{c.label}</p>
-            <p className="mt-2 text-2xl font-bold tabular-nums">{c.value}</p>
-          </div>
+            <p className="text-xs font-medium text-[var(--text-muted)]">{tile.label}</p>
+            <p className="mt-2.5 text-2xl font-bold tabular-nums tracking-tight">
+              {tile.value}
+            </p>
+          </Link>
         ))}
       </section>
 
-      {/* Financial Summary */}
-      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-        <h2 className="text-base font-semibold">Financial Summary (BDT)</h2>
-        <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
-          {financialCards.map((fc) => (
-            <div
-              key={fc.label}
-              className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5"
-            >
-              <p className="text-xs text-[var(--text-muted)]">{fc.label}</p>
-              <p className="mt-1.5 text-lg font-bold tabular-nums">
-                ৳ {formatMinorUnits(fc.amount)}
+      {/* Operational Split: Sync Health + Attention Queue Preview */}
+      <div
+        className="trx-enter grid grid-cols-1 gap-4 lg:grid-cols-12"
+        style={{ animationDelay: '135ms' }}
+      >
+        {/* Left: Sheets Sync Health */}
+        <section className="trx-panel flex flex-col justify-between p-5 lg:col-span-5">
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold tracking-tight">
+                  Google Sheets Sync Health
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                  Failed writes queue safely without blocking database commits.
+                </p>
+              </div>
+              <Link
+                href="/sync"
+                className="shrink-0 font-mono text-xs font-semibold text-[var(--accent)] hover:underline"
+              >
+                Manage →
+              </Link>
+            </div>
+
+            {/* Flowing Wave Progress Bar */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between font-mono text-[11px] text-[var(--text-muted)]">
+                <span>Delivery Rate</span>
+                <span className="tabular-nums text-[var(--text)]">{syncedPct}% Synced</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                <div className="flex h-full w-full">
+                  <div
+                    className="trx-sync-wave h-full transition-all duration-300"
+                    style={{ width: `${syncedPct}%` }}
+                  />
+                  {pendingPct > 0 && (
+                    <div
+                      className="h-full bg-amber-500/75"
+                      style={{ width: `${pendingPct}%` }}
+                    />
+                  )}
+                  {failedPct > 0 && (
+                    <div
+                      className="h-full bg-rose-500/75"
+                      style={{ width: `${failedPct}%` }}
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Sync Breakdown Rows */}
+            <div className="divide-y divide-[var(--border)]">
+              <div className="flex items-center justify-between py-2.5 text-sm">
+                <span className="text-[var(--text-muted)]">Synchronized Rows</span>
+                <StatusBadge status="SYNCED" label={`Synced: ${summary.sync.syncedCount}`} />
+              </div>
+              <div className="flex items-center justify-between py-2.5 text-sm">
+                <span className="text-[var(--text-muted)]">Retry Queue</span>
+                <StatusBadge
+                  status="PENDING_SYNC"
+                  label={`Pending: ${summary.sync.pendingCount}`}
+                />
+              </div>
+              <div className="flex items-center justify-between py-2.5 text-sm">
+                <span className="text-[var(--text-muted)]">Failed Attempts</span>
+                <StatusBadge status="FAILED" label={`Failed: ${summary.sync.failedCount}`} />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Right: Attention Queue Preview */}
+        <section className="trx-panel p-5 lg:col-span-7">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight">Attention Queue Preview</h2>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                {usingMockAttention
+                  ? 'Sample ledger preview (no submissions recorded yet).'
+                  : 'Latest payment claims from Supabase.'}
               </p>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Google Sheets Sync Health */}
-      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold">Google Sheets Synchronization Health</h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              Failed syncs are queued safely without affecting verified database records.
-            </p>
+            <Link
+              href="/submissions"
+              className="font-mono text-xs font-semibold text-[var(--accent)] hover:underline"
+            >
+              View All →
+            </Link>
           </div>
-          <Link href="/sync" className="text-sm font-medium text-[var(--accent)] hover:underline">
-            Manage Sync Jobs →
-          </Link>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-3">
-          <StatusBadge status="SYNCED" label={`Synced: ${summary.sync.syncedCount}`} />
-          <StatusBadge status="PENDING_SYNC" label={`Pending: ${summary.sync.pendingCount}`} />
-          <StatusBadge status="FAILED" label={`Failed: ${summary.sync.failedCount}`} />
-        </div>
-      </section>
+
+          <div className="divide-y divide-[var(--border)]">
+            {attentionRows.map((row) => {
+              const isCopied = copiedId === row.id;
+              return (
+                <div
+                  key={row.id}
+                  className="group flex flex-wrap items-center justify-between gap-3 py-3 transition-colors duration-[120ms] hover:bg-[var(--surface-muted)]/60 rounded-lg px-2 -mx-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-semibold">{row.payerName}</span>
+                      <span className="rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase text-[var(--text-muted)]">
+                        {row.provider}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5 font-mono text-xs text-[var(--text-muted)]">
+                      <span>{row.trxId}</span>
+                      {row.trxId !== 'MISSING' && (
+                        <button
+                          type="button"
+                          onClick={() => copyTrx(row.trxId, row.id)}
+                          className="inline-flex items-center rounded p-0.5 text-[var(--text-faint)] opacity-70 transition-opacity hover:text-[var(--accent)] group-hover:opacity-100"
+                          aria-label={`Copy TRX ID ${row.trxId}`}
+                        >
+                          {isCopied ? (
+                            <Check className="h-3.5 w-3.5 text-[var(--accent)]" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className="text-right text-sm font-semibold tabular-nums">
+                      {formatBdtLakh(row.amountMinor)}
+                    </span>
+                    <StatusBadge status={row.status} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

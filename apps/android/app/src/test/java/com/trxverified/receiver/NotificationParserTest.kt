@@ -112,7 +112,44 @@ class NotificationParserTest {
         assertTrue(registry.supportsPackage("com.bKash.customerapp"))
         assertTrue(registry.supportsPackage("com.konasl.nagad"))
         assertTrue(registry.supportsPackage("com.dbbl.mfs.rocket"))
+        assertTrue(registry.supportsPackage("com.google.android.apps.messaging"))
+        assertTrue(registry.supportsPackage("com.samsung.android.messaging"))
         assertTrue(!registry.supportsPackage("com.example.chat"))
         assertTrue(!registry.supportsPackage("com.android.systemui"))
+    }
+
+    @Test
+    fun parsesSmsNotificationsFromMessagingAppsAndIgnoresPersonalSms() {
+        val bkashSms = RawNotificationInput(
+            packageName = "com.google.android.apps.messaging",
+            title = "bKash",
+            body = "You have received Tk 1,500.00 from 01712345678. TrxID BKA7788XY.",
+            postTimeMs = 1733667950000L
+        )
+        val parsedBkash = registry.parse(bkashSms, allEnabled)
+        assertNotNull(parsedBkash)
+        assertEquals(PaymentProvider.BKASH, parsedBkash!!.provider)
+        assertEquals("BKA7788XY", parsedBkash.trxId)
+        assertEquals("1500.00", parsedBkash.receivedAmount)
+
+        val bankSms = RawNotificationInput(
+            packageName = "com.samsung.android.messaging",
+            title = "CityBank",
+            body = "Your A/C credited with BDT 3,200.00 via NPSB. Ref FT20261209AA.",
+            postTimeMs = 1733667960000L
+        )
+        val parsedBank = registry.parse(bankSms, allEnabled)
+        assertNotNull(parsedBank)
+        assertEquals(PaymentProvider.BANK_TRANSFER, parsedBank!!.provider)
+        assertEquals("FT20261209AA", parsedBank.trxId)
+        assertEquals("3200.00", parsedBank.receivedAmount)
+
+        val personalSms = RawNotificationInput(
+            packageName = "com.google.android.apps.messaging",
+            title = "Friend",
+            body = "Hey, I received your message!",
+            postTimeMs = 1733667970000L
+        )
+        assertNull(registry.parse(personalSms, allEnabled))
     }
 }

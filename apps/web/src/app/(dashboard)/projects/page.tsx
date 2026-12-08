@@ -7,6 +7,7 @@ import {
   type ReceivingAccount,
   type ReceivingDevice,
 } from '@trxverified/shared';
+import { LedgerTable, type LedgerColumn } from '@/components/ui/LedgerTable';
 
 export default function ProjectsAndDevicesPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -82,7 +83,10 @@ export default function ProjectsAndDevicesPage() {
     }
     setAccAlias('');
     setAccMasked('');
-    setFeedback({ type: 'success', text: `Receiving account ${json.data.account.account_alias} added.` });
+    setFeedback({
+      type: 'success',
+      text: `Receiving account ${json.data.account.account_alias} added.`,
+    });
     refreshAll();
   }
 
@@ -126,24 +130,65 @@ export default function ProjectsAndDevicesPage() {
     refreshAll();
   }
 
+  const deviceColumns: LedgerColumn<ReceivingDevice>[] = [
+    {
+      key: 'device_id',
+      header: 'Device ID',
+      render: (d) => <span className="font-mono text-xs font-semibold">{d.device_id}</span>,
+    },
+    {
+      key: 'device_name',
+      header: 'Device Name',
+      render: (d) => <span className="font-medium">{d.device_name}</span>,
+    },
+    {
+      key: 'last_seen',
+      header: 'Last Seen',
+      render: (d) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">
+          {d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : 'Never'}
+        </span>
+      ),
+    },
+    {
+      key: 'state',
+      header: 'Status',
+      align: 'right',
+      render: (d) => (
+        <button
+          type="button"
+          onClick={() => toggleDevice(d)}
+          className={`trx-btn px-3 py-1 text-xs ${
+            d.is_active
+              ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+              : 'border-rose-500/40 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          {d.is_active ? 'Active (Disable)' : 'Disabled (Enable)'}
+        </button>
+      ),
+    },
+  ];
+
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">
+    <div className="space-y-6">
+      <header className="trx-enter">
+        <h1 className="text-2xl font-bold tracking-[-0.02em]">
           Projects, Receiving Accounts &amp; Android Devices
         </h1>
         <p className="text-sm text-[var(--text-muted)]">
-          Configure independent payment projects, masked receiving accounts (never PINs/passwords), and authorized Android receivers.
+          Configure independent payment projects, masked receiving accounts (never PINs/passwords),
+          and authorized Android receivers.
         </p>
-      </div>
+      </header>
 
       {feedback && (
         <div
           role="alert"
-          className={`rounded-lg border px-4 py-2.5 text-sm ${
+          className={`trx-panel px-4 py-3 text-sm ${
             feedback.type === 'error'
-              ? 'border-rose-500/40 bg-rose-500/10 text-rose-400'
-              : 'border-teal-500/40 bg-teal-500/10 text-teal-400'
+              ? 'border-rose-500/45 bg-rose-500/12 text-rose-700 dark:text-rose-200'
+              : 'border-emerald-500/45 bg-emerald-500/12 text-emerald-800 dark:text-emerald-200'
           }`}
         >
           {feedback.text}
@@ -151,48 +196,49 @@ export default function ProjectsAndDevicesPage() {
       )}
 
       {/* Projects */}
-      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
-        <h2 className="text-base font-semibold">Projects</h2>
-        <form onSubmit={createProject} className="flex flex-wrap gap-2">
+      <section className="trx-panel space-y-4 p-5">
+        <h2 className="text-base font-semibold tracking-tight">Projects</h2>
+        <form onSubmit={createProject} className="flex flex-wrap gap-2.5">
           <input
             required
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
             placeholder="Project Name"
-            className="rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm"
+            className="trx-input px-3 py-2 text-sm"
           />
           <input
             required
             value={projectCode}
             onChange={(e) => setProjectCode(e.target.value)}
             placeholder="Code (e.g. TSHIRT_2026)"
-            className="rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm"
+            className="trx-input px-3 py-2 font-mono text-sm"
           />
-          <button
-            type="submit"
-            className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-500"
-          >
+          <button type="submit" className="trx-cta px-4 py-2 text-xs">
             Add Project
           </button>
         </form>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {projects.map((p) => (
-            <div key={p.id} className="rounded-lg border border-[var(--border)] p-3 text-sm">
+            <div key={p.id} className="trx-panel-sub p-3.5 text-sm">
               <div className="font-semibold">{p.project_name}</div>
-              <div className="font-mono text-xs text-[var(--text-muted)]">{p.project_code}</div>
+              <div className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
+                {p.project_code}
+              </div>
             </div>
           ))}
         </div>
       </section>
 
       {/* Receiving Accounts */}
-      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
-        <h2 className="text-base font-semibold">Receiving Accounts (Masked Identifiers Only)</h2>
-        <form onSubmit={createAccount} className="flex flex-wrap gap-2">
+      <section className="trx-panel space-y-4 p-5">
+        <h2 className="text-base font-semibold tracking-tight">
+          Receiving Accounts (Masked Identifiers Only)
+        </h2>
+        <form onSubmit={createAccount} className="flex flex-wrap gap-2.5">
           <select
             value={accProvider}
             onChange={(e) => setAccProvider(e.target.value as PaymentProvider)}
-            className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm"
+            className="trx-input px-3 py-2 text-sm"
           >
             {Object.values(PaymentProvider).map((p) => (
               <option key={p} value={p}>
@@ -205,29 +251,26 @@ export default function ProjectsAndDevicesPage() {
             value={accAlias}
             onChange={(e) => setAccAlias(e.target.value)}
             placeholder="Alias (e.g. Club bKash)"
-            className="rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm"
+            className="trx-input px-3 py-2 text-sm"
           />
           <input
             required
             value={accMasked}
             onChange={(e) => setAccMasked(e.target.value)}
             placeholder="Masked ID (e.g. ****5678)"
-            className="rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm"
+            className="trx-input px-3 py-2 font-mono text-sm"
           />
-          <button
-            type="submit"
-            className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-500"
-          >
+          <button type="submit" className="trx-cta px-4 py-2 text-xs">
             Add Account
           </button>
         </form>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {accounts.map((a) => (
-            <div key={a.id} className="rounded-lg border border-[var(--border)] p-3 text-sm">
+            <div key={a.id} className="trx-panel-sub p-3.5 text-sm">
               <div className="font-semibold">
                 {a.provider} — {a.account_alias}
               </div>
-              <div className="font-mono text-xs text-[var(--text-muted)]">
+              <div className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
                 {a.account_identifier_masked} ({a.currency})
               </div>
             </div>
@@ -236,27 +279,29 @@ export default function ProjectsAndDevicesPage() {
       </section>
 
       {/* Authorized Android Devices */}
-      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
-        <h2 className="text-base font-semibold">Authorized Android Receiving Devices</h2>
-        <form onSubmit={registerDevice} className="flex flex-wrap gap-2">
+      <section className="trx-panel space-y-4 p-5">
+        <h2 className="text-base font-semibold tracking-tight">
+          Authorized Android Receiving Devices
+        </h2>
+        <form onSubmit={registerDevice} className="flex flex-wrap gap-2.5">
           <input
             required
             value={devId}
             onChange={(e) => setDevId(e.target.value)}
             placeholder="Device ID (e.g. DEV-PHONE-01)"
-            className="rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm"
+            className="trx-input px-3 py-2 font-mono text-sm"
           />
           <input
             required
             value={devName}
             onChange={(e) => setDevName(e.target.value)}
             placeholder="Device Name"
-            className="rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm"
+            className="trx-input px-3 py-2 text-sm"
           />
           <select
             value={devAccId}
             onChange={(e) => setDevAccId(e.target.value)}
-            className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm"
+            className="trx-input px-3 py-2 text-sm"
           >
             <option value="">Default Account (Optional)</option>
             {accounts.map((a) => (
@@ -265,47 +310,30 @@ export default function ProjectsAndDevicesPage() {
               </option>
             ))}
           </select>
-          <button
-            type="submit"
-            className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-500"
-          >
+          <button type="submit" className="trx-cta px-4 py-2 text-xs">
             Register Device
           </button>
         </form>
 
         {issuedToken && (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-500/45 bg-amber-500/12 p-3.5 text-xs text-amber-900 dark:text-amber-200"
+          >
             <p className="font-semibold">
-              Copy this Bearer Token now into the Android Receiver app. It will never be shown again:
+              Copy this Bearer Token now into the Android Receiver app. It will never be shown
+              again:
             </p>
-            <code className="mt-1 block break-all font-mono">{issuedToken}</code>
+            <code className="mt-1.5 block break-all font-mono">{issuedToken}</code>
           </div>
         )}
 
-        <div className="space-y-2">
-          {devices.map((d) => (
-            <div
-              key={d.id}
-              className="flex items-center justify-between rounded-lg border border-[var(--border)] p-3 text-sm"
-            >
-              <div>
-                <div className="font-semibold">
-                  {d.device_name} <span className="font-mono text-xs">({d.device_id})</span>
-                </div>
-                <div className="text-xs text-[var(--text-muted)]">
-                  Last Seen: {d.last_seen_at ?? 'Never'}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => toggleDevice(d)}
-                className="rounded border border-[var(--border)] px-3 py-1 text-xs font-medium"
-              >
-                {d.is_active ? 'Active (Disable)' : 'Disabled (Enable)'}
-              </button>
-            </div>
-          ))}
-        </div>
+        <LedgerTable
+          columns={deviceColumns}
+          rows={devices}
+          rowKey={(d) => d.id}
+          emptyText="No Android receiver devices registered yet."
+        />
       </section>
     </div>
   );

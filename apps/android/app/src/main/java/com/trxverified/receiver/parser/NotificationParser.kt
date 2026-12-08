@@ -4,6 +4,19 @@ import com.trxverified.receiver.model.ParsedTransaction
 import com.trxverified.receiver.model.PaymentProvider
 import com.trxverified.receiver.model.RawNotificationInput
 
+object SmsMessagingPackages {
+    val packages: Set<String> = setOf(
+        "com.google.android.apps.messaging",
+        "com.android.mms",
+        "com.samsung.android.messaging",
+        "com.oneplus.mms",
+        "com.miui.mms",
+        "com.xiaomi.mms",
+        "com.coloros.mms",
+        "com.oplus.mms"
+    )
+}
+
 interface NotificationParser {
     val provider: PaymentProvider
     val supportedPackages: Set<String>
@@ -44,14 +57,17 @@ private fun calculateConfidence(trxId: String?, amount: String?, sender: String?
 class BkashNotificationParser : NotificationParser {
     override val provider = PaymentProvider.BKASH
     override val supportedPackages = setOf("com.bKash.customerapp", "com.trxverified.test.bkash")
-    override val parserVersion = "bkash-v1.0.0"
+    override val parserVersion = "bkash-v1.1.0"
 
+    private val smsHintRegex = Regex("(?i)\\b(bkash|16247)\\b")
     private val amountRegex = Regex("(?i)(?:tk|bdt|৳)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)")
     private val senderRegex = Regex("(?i)(?:from|sender)\\s*(\\+?880?1[3-9][0-9-]{8,11}|01[3-9][0-9-]{8,10})")
     private val trxRegex = Regex("(?i)(?:trx\\s*id|trxid|txnid)[:\\s#-]*([A-Z0-9]{6,20})")
 
     override fun canParse(input: RawNotificationInput): Boolean {
-        return input.packageName in supportedPackages
+        if (input.packageName in supportedPackages) return true
+        return input.packageName in SmsMessagingPackages.packages &&
+            smsHintRegex.containsMatchIn("${input.title} ${input.body}")
     }
 
     override fun parse(input: RawNotificationInput): ParsedTransaction? {
@@ -79,14 +95,17 @@ class BkashNotificationParser : NotificationParser {
 class NagadNotificationParser : NotificationParser {
     override val provider = PaymentProvider.NAGAD
     override val supportedPackages = setOf("com.konasl.nagad", "com.trxverified.test.nagad")
-    override val parserVersion = "nagad-v1.0.0"
+    override val parserVersion = "nagad-v1.1.0"
 
+    private val smsHintRegex = Regex("(?i)\\b(nagad|16167)\\b")
     private val amountRegex = Regex("(?i)(?:tk|bdt|amount|৳)[:\\s]*([0-9,]+(?:\\.[0-9]{1,2})?)")
     private val senderRegex = Regex("(?i)(?:from|sender)\\s*(\\+?880?1[3-9][0-9-]{8,11}|01[3-9][0-9-]{8,10})")
     private val trxRegex = Regex("(?i)(?:txn\\s*id|txnid|trx\\s*id)[:\\s#-]*([A-Z0-9]{6,20})")
 
     override fun canParse(input: RawNotificationInput): Boolean {
-        return input.packageName in supportedPackages
+        if (input.packageName in supportedPackages) return true
+        return input.packageName in SmsMessagingPackages.packages &&
+            smsHintRegex.containsMatchIn("${input.title} ${input.body}")
     }
 
     override fun parse(input: RawNotificationInput): ParsedTransaction? {
@@ -114,14 +133,17 @@ class NagadNotificationParser : NotificationParser {
 class RocketNotificationParser : NotificationParser {
     override val provider = PaymentProvider.ROCKET
     override val supportedPackages = setOf("com.dbbl.mfs.rocket", "com.trxverified.test.rocket")
-    override val parserVersion = "rocket-v1.0.0"
+    override val parserVersion = "rocket-v1.1.0"
 
+    private val smsHintRegex = Regex("(?i)\\b(rocket|dbbl|16216)\\b")
     private val amountRegex = Regex("(?i)(?:tk|bdt|amount|৳)[:\\s]*([0-9,]+(?:\\.[0-9]{1,2})?)")
     private val senderRegex = Regex("(?i)(?:from|a/c)\\s*(\\+?880?1[3-9][0-9-]{8,12}|01[3-9][0-9-]{8,11})")
     private val trxRegex = Regex("(?i)(?:txn\\s*id|trx\\s*id|ref)[:\\s#-]*([A-Z0-9]{6,24})")
 
     override fun canParse(input: RawNotificationInput): Boolean {
-        return input.packageName in supportedPackages
+        if (input.packageName in supportedPackages) return true
+        return input.packageName in SmsMessagingPackages.packages &&
+            smsHintRegex.containsMatchIn("${input.title} ${input.body}")
     }
 
     override fun parse(input: RawNotificationInput): ParsedTransaction? {
@@ -150,13 +172,19 @@ class BankNotificationParser(
     override val supportedPackages: Set<String> = setOf("com.trxverified.test.bank")
 ) : NotificationParser {
     override val provider = PaymentProvider.BANK_TRANSFER
-    override val parserVersion = "bank-v1.0.0"
+    override val parserVersion = "bank-v1.1.0"
 
-    private val amountRegex = Regex("(?i)(?:bdt|tk|amount)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)")
+    private val mfsExclusionRegex = Regex("(?i)\\b(bkash|nagad|rocket|16247|16167|16216)\\b")
+    private val bankSmsHintRegex = Regex("(?i)(?:\\bbank\\b|\\bnpsb\\b|\\bbeftn\\b|\\beft\\b|\\brtgs\\b|\\ba/c\\b|\\bacct\\b)")
+    private val amountRegex = Regex("(?i)(?:bdt|tk|amount|৳)[:\\s]*([0-9,]+(?:\\.[0-9]{1,2})?)")
     private val trxRegex = Regex("(?i)(?:ref|trx|utr|ft)[:\\s#-]*([A-Z0-9]{6,28})")
 
     override fun canParse(input: RawNotificationInput): Boolean {
-        return input.packageName in supportedPackages
+        if (input.packageName in supportedPackages) return true
+        if (input.packageName !in SmsMessagingPackages.packages) return false
+        val merged = "${input.title} ${input.body}"
+        if (mfsExclusionRegex.containsMatchIn(merged)) return false
+        return bankSmsHintRegex.containsMatchIn(merged)
     }
 
     override fun parse(input: RawNotificationInput): ParsedTransaction? {
@@ -165,6 +193,9 @@ class BankNotificationParser(
 
         val trxId = NotificationNormalizer.normalizeTrxId(extractFirst(trxRegex, merged))
         val amount = NotificationNormalizer.normalizeAmountString(extractFirst(amountRegex, merged))
+        if (input.packageName in SmsMessagingPackages.packages && trxId == null && amount == null) {
+            return null
+        }
 
         return ParsedTransaction(
             provider = provider,
@@ -189,7 +220,8 @@ class NotificationParserRegistry(
     )
 ) {
     fun supportsPackage(packageName: String): Boolean {
-        return parsers.any { packageName in it.supportedPackages }
+        return packageName in SmsMessagingPackages.packages ||
+            parsers.any { packageName in it.supportedPackages }
     }
 
     fun parse(

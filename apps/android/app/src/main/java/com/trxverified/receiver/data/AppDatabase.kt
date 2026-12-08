@@ -11,6 +11,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.trxverified.receiver.model.LocalSyncState
+import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "queued_transactions")
 data class QueuedTransactionEntity(
@@ -42,6 +43,9 @@ interface QueuedTransactionDao {
 
     @Query("SELECT * FROM queued_transactions ORDER BY createdAtMs DESC LIMIT 50")
     suspend fun getRecentLogs(): List<QueuedTransactionEntity>
+
+    @Query("SELECT * FROM queued_transactions ORDER BY createdAtMs DESC LIMIT 50")
+    fun observeRecentLogs(): Flow<List<QueuedTransactionEntity>>
 
     @Query("UPDATE queued_transactions SET syncState = 'SYNCED', lastError = NULL WHERE eventId = :eventId")
     suspend fun markSynced(eventId: String)
