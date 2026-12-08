@@ -12,10 +12,7 @@ import {
 } from '@/components/ui/LiquidLedger';
 import { useThemeMode } from '@/components/ui/ThemeContext';
 import { formatBdtLakh } from '@/lib/format-money';
-import {
-  MOCK_ATTENTION_QUEUE,
-  type AttentionPreviewItem,
-} from '@/lib/mock-data';
+import type { AttentionPreviewItem } from '@/lib/mock-data';
 import type { DashboardSummaryData } from '@/lib/services/dashboard-service';
 
 export default function DashboardOverviewPage() {
@@ -23,7 +20,6 @@ export default function DashboardOverviewPage() {
   const ledgerRef = useRef<LiquidLedgerHandle | null>(null);
   const [summary, setSummary] = useState<DashboardSummaryData | null>(null);
   const [attentionRows, setAttentionRows] = useState<AttentionPreviewItem[]>([]);
-  const [usingMockAttention, setUsingMockAttention] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,10 +51,8 @@ export default function DashboardOverviewPage() {
               status: sub.verification_status,
             }));
           setAttentionRows(mapped);
-          setUsingMockAttention(false);
         } else {
-          setAttentionRows(MOCK_ATTENTION_QUEUE);
-          setUsingMockAttention(true);
+          setAttentionRows([]);
         }
       })
       .catch(() => {
@@ -119,13 +113,11 @@ export default function DashboardOverviewPage() {
     summary.overview.duplicateTransactions +
     summary.overview.pendingTransactions;
 
-  const syncTotal = Math.max(
-    1,
-    summary.sync.syncedCount + summary.sync.pendingCount + summary.sync.failedCount
-  );
-  const syncedPct = Math.round((summary.sync.syncedCount / syncTotal) * 100);
-  const pendingPct = Math.round((summary.sync.pendingCount / syncTotal) * 100);
-  const failedPct = Math.max(0, 100 - syncedPct - pendingPct);
+  const syncTotal = summary.sync.syncedCount + summary.sync.pendingCount + summary.sync.failedCount;
+  const syncedPct = syncTotal > 0 ? Math.round((summary.sync.syncedCount / syncTotal) * 100) : 0;
+  const pendingPct = syncTotal > 0 ? Math.round((summary.sync.pendingCount / syncTotal) * 100) : 0;
+  const failedPct =
+    syncTotal > 0 && summary.sync.failedCount > 0 ? Math.max(0, 100 - syncedPct - pendingPct) : 0;
 
   return (
     <div className="space-y-5">
@@ -271,9 +263,7 @@ export default function DashboardOverviewPage() {
             <div>
               <h2 className="text-base font-semibold tracking-tight">Attention Queue Preview</h2>
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {usingMockAttention
-                  ? 'Sample ledger preview (no submissions recorded yet).'
-                  : 'Latest payment claims from Supabase.'}
+                Latest payment claims from Supabase.
               </p>
             </div>
             <Link
@@ -284,8 +274,14 @@ export default function DashboardOverviewPage() {
             </Link>
           </div>
 
-          <div className="divide-y divide-[var(--border)]">
-            {attentionRows.map((row) => {
+          {attentionRows.length === 0 ? (
+            <div className="trx-panel-sub px-4 py-6 text-center text-xs text-[var(--text-muted)]">
+              No submissions recorded yet. Incoming Google Form claims will appear here
+              automatically.
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--border)]">
+              {attentionRows.map((row) => {
               const isCopied = copiedId === row.id;
               return (
                 <div
@@ -327,7 +323,8 @@ export default function DashboardOverviewPage() {
                 </div>
               );
             })}
-          </div>
+            </div>
+          )}
         </section>
       </div>
     </div>
