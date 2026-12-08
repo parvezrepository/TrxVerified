@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">TRXVERIFIED Receiver</string>
+    <string name="listener_service_name">TRXVERIFIED Payment Listener</string>
+    <string name="grant_notification_access">Configure Notification Access</string>
+    <string name="device_credentials_header">Device Authorization (Encrypted)</string>
+    <string name="hint_backend_url">https://your-deployment.vercel.app</string>
+    <string name="hint_device_id">Device ID (e.g. DEV-OFFICE-01)</string>
+    <string name="hint_device_token">Device Bearer Token</string>
+    <string name="save_configuration">Save Device Config</string>
+    <string name="enabled_providers_header">Authorized Payment Providers</string>
+    <string name="sync_now">Retry / Sync Pending Queue</string>
+    <string name="sync_logs_header">Local Synchronization &amp; Diagnostic Logs</string>
+</resources>

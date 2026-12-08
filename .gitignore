@@ -1,0 +1,45 @@
+# Dependencies & build artifacts
+node_modules/
+.pnp
+.pnp.js
+.next/
+out/
+dist/
+build/
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+!**/.env.production.example
+*.pem
+*.key
+*.keystore
+*.jks
+google-credentials*.json
+service-account*.json
+
+# Android / Gradle
+apps/android/.gradle/
+apps/android/local.properties
+apps/android/**/build/
+*.apk
+*.aab
+*.ap_
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+
+# Test artifacts
+playwright-report/
+test-results/
+*.tsbuildinfo
+supabase/.temp/
+

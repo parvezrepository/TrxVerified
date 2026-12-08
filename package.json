@@ -1,0 +1,19 @@
+{
+  "name": "trxverified-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=@trxverified/web run dev",
+    "build": "npm --workspace=@trxverified/shared run build && npm --workspace=@trxverified/web run build",
+    "lint": "npm --workspace=@trxverified/web run lint",
+    "typecheck": "npm --workspace=@trxverified/shared run typecheck && npm --workspace=@trxverified/web run typecheck",
+    "test": "npm --workspace=@trxverified/shared run test && npm --workspace=@trxverified/web run test",
+    "test:e2e": "npm --workspace=@trxverified/web run test:e2e",
+    "test:smoke": "npm --workspace=@trxverified/web run test:smoke",
+    "verify:all": "npm run typecheck && npm run lint && npm run test && npm run test:e2e && npm run build && npm run test:smoke"
+  }
+}

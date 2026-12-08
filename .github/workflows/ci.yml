@@ -1,0 +1,88 @@
+name: TRXVERIFIED CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  web-and-shared:
+    name: Web & Shared (Typecheck, Lint, Tests, Build, Smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit & Integration Tests
+        run: npm run test
+
+      - name: E2E Tests
+        run: npm run test:e2e
+
+      - name: Production Build
+        run: npm run build
+
+      - name: Post-Build HTTP Smoke Tests
+        run: npm run test:smoke
+
+  android:
+    name: Android Unit Tests & Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 9.7.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.7.1'
+
+      - name: Run Android unit tests and assemble debug APK
+        working-directory: apps/android
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --console=plain
+
+  r3-policy-check:
+    name: R3 Prohibited Notification Channel Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify zero prohibited notification channels
+        run: |
+          if grep -RInE \
+            --exclude=security-auth.test.ts \
+            --exclude=gate2-regressions.test.ts \
+            --exclude-dir=node_modules \
+            --exclude-dir=.next \
+            --exclude-dir=build \
+            --exclude-dir=.gradle \
+            --exclude-dir=dist \
+            'telegram|whatsapp|nodemailer|resend|sendgrid|smtp|twilio' \
+            apps packages supabase integrations; then
+            echo "ERROR: Prohibited notification channel reference found!"
+            exit 1
+          fi
+          echo "R3 check passed: zero prohibited notification channels found."
