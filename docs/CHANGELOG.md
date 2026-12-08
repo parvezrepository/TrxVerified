@@ -5,7 +5,7 @@ All notable changes to **TRXVERIFIED** will be documented in this file.
 ## [1.2.0] - 2026-12-09 (Dashboard UX & Vercel Cron Auto-Retry)
 ### Added
 - **Manual Review Unmatched Linking (`apps/web/src/app/(dashboard)/review/page.tsx`):** Added an `UNMATCHED` incoming transaction selector and optional verified amount override input to fix user TRX ID typos in one click.
-- **Vercel Cron Scheduled Sync Retry (`GET /api/cron/sync-retry`, `apps/web/vercel.json`, `.env.production.example`):** Runs `runPendingMatchingSweep` and `retryPendingSyncJobs` every 5 minutes (`*/5 * * * *`), protected by constant-time `CRON_SECRET` Bearer auth (`apps/web/tests/integration/cron-sync-retry.test.ts`).
+- **Vercel Cron Scheduled Sync Retry (`GET /api/cron/sync-retry`, `apps/web/vercel.json`, `.env.production.example`):** Runs `runPendingMatchingSweep` and `retryPendingSyncJobs` on schedule (`0 0 * * *` daily for Vercel Hobby compatibility; configurable to `*/5 * * * *` on Pro), protected by constant-time `CRON_SECRET` Bearer auth (`apps/web/tests/integration/cron-sync-retry.test.ts`).
 - **Dashboard Pagination & Error Feedback:** Added `Previous` / `Next` pagination controls to `/submissions` and `/incoming`, and API error/success alert banners to `/projects`.
 
 ## [1.1.1] - 2026-12-09 (Bug Fixes & Regression Coverage)
