@@ -1,6 +1,7 @@
 import { AdminRole, DeviceCreateSchema } from '@trxverified/shared';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { buildAuditLogRecord } from '@/lib/audit/logger';
 import { generateDeviceToken, hashDeviceToken } from '@/lib/auth/device';
 import { getAuthenticatedAdmin } from '@/lib/auth/supabase';
 import { getAuthoritativeRepository } from '@/lib/db';
@@ -9,7 +10,8 @@ import { apiError, apiSuccess } from '@/lib/http/response';
 
 const DevicePatchSchema = z.object({
   id: z.string().uuid(),
-  isActive: z.boolean(),
+  isActive: z.boolean().optional(),
+  action: z.enum(['TOGGLE_STATUS', 'ROTATE_TOKEN']).optional(),
 });
 
 export async function GET() {
@@ -78,6 +80,29 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const repo = getAuthoritativeRepository();
+    if (parsed.data.action === 'ROTATE_TOKEN') {
+      const rawToken = generateDeviceToken();
+      const device = await repo.rotateDeviceToken(parsed.data.id, hashDeviceToken(rawToken));
+      if (!device) return apiError('NOT_FOUND', 'Device not found', 404);
+      await repo.appendAuditLog(
+        buildAuditLogRecord({
+          entityType: 'receiving_device',
+          entityId: device.id,
+          previousStatus: 'ACTIVE_TOKEN',
+          newStatus: 'ROTATED_TOKEN',
+          action: 'DEVICE_TOKEN_ROTATED',
+          actorType: 'ADMIN',
+          actorId: admin.email,
+          reason: `Token rotated for ${device.device_id}`,
+        })
+      );
+      return apiSuccess({ device, plainTextTokenOnce: rawToken }, 200);
+    }
+
+    if (parsed.data.isActive === undefined) {
+      return apiError('VALIDATION_ERROR', 'isActive or action=ROTATE_TOKEN is required', 400);
+    }
+
     const device = await repo.updateDeviceStatus(parsed.data.id, parsed.data.isActive);
     if (!device) return apiError('NOT_FOUND', 'Device not found', 404);
     return apiSuccess({ device }, 200);

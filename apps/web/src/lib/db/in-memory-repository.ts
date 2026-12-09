@@ -68,6 +68,9 @@ export class InMemoryRepository implements DataRepository {
       ...input,
       fixed_amount: input.fixed_amount ?? null,
       payment_instructions: input.payment_instructions ?? null,
+      strict_receiver_match: input.strict_receiver_match ?? false,
+      google_sheet_id: input.google_sheet_id ?? null,
+      google_sheet_tab: input.google_sheet_tab ?? null,
       id: crypto.randomUUID(),
       created_at: ts,
       updated_at: ts,
@@ -79,7 +82,17 @@ export class InMemoryRepository implements DataRepository {
   async updateProject(
     id: string,
     patch: Partial<
-      Pick<Project, 'project_name' | 'description' | 'fixed_amount' | 'payment_instructions' | 'is_active'>
+      Pick<
+        Project,
+        | 'project_name'
+        | 'description'
+        | 'fixed_amount'
+        | 'payment_instructions'
+        | 'strict_receiver_match'
+        | 'google_sheet_id'
+        | 'google_sheet_tab'
+        | 'is_active'
+      >
     >
   ): Promise<Project | null> {
     const existing = this.projects.get(id);
@@ -131,6 +144,17 @@ export class InMemoryRepository implements DataRepository {
     const record: ReceivingAccount = { ...input, id: crypto.randomUUID(), created_at: this.now() };
     this.receivingAccounts.set(record.id, record);
     return record;
+  }
+
+  async updateReceivingAccount(
+    id: string,
+    patch: Partial<Pick<ReceivingAccount, 'project_id' | 'is_active'>>
+  ): Promise<ReceivingAccount | null> {
+    const existing = this.receivingAccounts.get(id);
+    if (!existing) return null;
+    const updated: ReceivingAccount = { ...existing, ...patch };
+    this.receivingAccounts.set(id, updated);
+    return updated;
   }
 
   async deleteReceivingAccount(id: string): Promise<boolean> {
@@ -186,6 +210,15 @@ export class InMemoryRepository implements DataRepository {
     return pub;
   }
 
+  async rotateDeviceToken(id: string, tokenHash: string): Promise<ReceivingDevice | null> {
+    const existing = this.receivingDevices.get(id);
+    if (!existing) return null;
+    const updated = { ...existing, token_hash: tokenHash };
+    this.receivingDevices.set(id, updated);
+    const { token_hash: _hash, ...pub } = updated;
+    return pub;
+  }
+
   async deleteDevice(id: string): Promise<boolean> {
     return this.receivingDevices.delete(id);
   }
@@ -221,6 +254,35 @@ export class InMemoryRepository implements DataRepository {
     const record: PaymentOrder = { ...input, id: crypto.randomUUID(), created_at: ts, updated_at: ts };
     this.orders.set(record.id, record);
     return record;
+  }
+
+  async updateOrder(
+    id: string,
+    patch: Partial<
+      Pick<
+        PaymentOrder,
+        | 'customer_name'
+        | 'customer_phone'
+        | 'customer_email'
+        | 'total_amount'
+        | 'due_amount'
+        | 'payment_status'
+      >
+    >
+  ): Promise<PaymentOrder | null> {
+    const existing = this.orders.get(id);
+    if (!existing) return null;
+    const updated: PaymentOrder = { ...existing, ...patch, updated_at: this.now() };
+    this.orders.set(id, updated);
+    return updated;
+  }
+
+  async deleteOrder(id: string): Promise<'DELETED' | 'NOT_FOUND' | 'HAS_SUBMISSIONS'> {
+    if (!this.orders.has(id)) return 'NOT_FOUND';
+    const hasSubs = [...this.submissions.values()].some((s) => s.order_id === id);
+    if (hasSubs) return 'HAS_SUBMISSIONS';
+    this.orders.delete(id);
+    return 'DELETED';
   }
 
   async updateOrderTotals(

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { PaymentOrder, Project } from '@trxverified/shared';
+import { formatMinorUnits, OrderPaymentStatus, type PaymentOrder, type Project } from '@trxverified/shared';
 import { StatusBadge } from '@/components/StatusBadge';
 import { LedgerTable, type LedgerColumn } from '@/components/ui/LedgerTable';
 import { Toolbar } from '@/components/ui/Toolbar';
@@ -15,6 +15,9 @@ export default function OrdersPage() {
   const [projectId, setProjectId] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [totalAmount, setTotalAmount] = useState('');
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [editCustomerName, setEditCustomerName] = useState('');
+  const [editTotalAmount, setEditTotalAmount] = useState('');
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -56,6 +59,69 @@ export default function OrdersPage() {
     }
   }
 
+  async function handleEditSave(orderId: string) {
+    setMsg(null);
+    const res = await fetch('/api/admin/orders', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: orderId,
+        customerName: editCustomerName,
+        totalAmount: editTotalAmount,
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      setEditingOrderId(null);
+      setMsg('Payment order updated.');
+      loadOrders();
+    } else {
+      setMsg(json.error?.message ?? 'Failed to update order');
+    }
+  }
+
+  async function handleCancelOrder(order: PaymentOrder) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Cancel order ${order.order_reference}?`)
+    ) {
+      return;
+    }
+    setMsg(null);
+    const res = await fetch('/api/admin/orders', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: order.id, cancel: true }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      setMsg(`Order ${order.order_reference} cancelled.`);
+      loadOrders();
+    } else {
+      setMsg(json.error?.message ?? 'Failed to cancel order');
+    }
+  }
+
+  async function handleDeleteOrder(order: PaymentOrder) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Delete order ${order.order_reference}? This cannot be undone.`)
+    ) {
+      return;
+    }
+    setMsg(null);
+    const res = await fetch(`/api/admin/orders?id=${encodeURIComponent(order.id)}`, {
+      method: 'DELETE',
+    });
+    const json = await res.json();
+    if (json.success) {
+      setMsg(`Order ${order.order_reference} deleted.`);
+      loadOrders();
+    } else {
+      setMsg(json.error?.message ?? 'Failed to delete order');
+    }
+  }
+
   const filteredOrders = useMemo(() => {
     const query = q.trim().toLowerCase();
     if (!query) return orders;
@@ -75,13 +141,31 @@ export default function OrdersPage() {
     {
       key: 'customer_name',
       header: 'Customer',
-      render: (o) => <span className="font-medium">{o.customer_name}</span>,
+      render: (o) =>
+        editingOrderId === o.id ? (
+          <input
+            value={editCustomerName}
+            onChange={(e) => setEditCustomerName(e.target.value)}
+            className="trx-input px-2 py-1 text-xs"
+          />
+        ) : (
+          <span className="font-medium">{o.customer_name}</span>
+        ),
     },
     {
       key: 'expected',
       header: 'Expected',
       align: 'right',
-      render: (o) => <span className="tabular-nums">{formatBdtLakh(o.total_amount)}</span>,
+      render: (o) =>
+        editingOrderId === o.id ? (
+          <input
+            value={editTotalAmount}
+            onChange={(e) => setEditTotalAmount(e.target.value)}
+            className="trx-input w-24 px-2 py-1 text-right text-xs"
+          />
+        ) : (
+          <span className="tabular-nums">{formatBdtLakh(o.total_amount)}</span>
+        ),
     },
     {
       key: 'verified',
@@ -103,6 +187,60 @@ export default function OrdersPage() {
       key: 'status',
       header: 'Payment Status',
       render: (o) => <StatusBadge status={o.payment_status} />,
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      align: 'right',
+      render: (o) =>
+        editingOrderId === o.id ? (
+          <div className="flex justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleEditSave(o.id)}
+              className="trx-cta px-2.5 py-1 text-[11px]"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingOrderId(null)}
+              className="trx-btn px-2.5 py-1 text-[11px]"
+            >
+              Close
+            </button>
+          </div>
+        ) : (
+          <div className="flex justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingOrderId(o.id);
+                setEditCustomerName(o.customer_name);
+                setEditTotalAmount(formatMinorUnits(o.total_amount));
+              }}
+              className="trx-btn px-2 py-1 text-[11px]"
+            >
+              Edit
+            </button>
+            {o.payment_status !== OrderPaymentStatus.CANCELLED && o.verified_amount === 0 && (
+              <button
+                type="button"
+                onClick={() => handleCancelOrder(o)}
+                className="trx-btn border-amber-500/40 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleDeleteOrder(o)}
+              className="trx-btn border-rose-500/40 px-2 py-1 text-[11px] text-rose-700 dark:text-rose-300"
+            >
+              Delete
+            </button>
+          </div>
+        ),
     },
   ];
 

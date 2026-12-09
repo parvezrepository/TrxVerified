@@ -20,12 +20,17 @@ export default function ProjectsAndDevicesPage() {
   const [projectCode, setProjectCode] = useState('');
   const [projectFixedAmount, setProjectFixedAmount] = useState('');
   const [projectInstructions, setProjectInstructions] = useState('');
+  const [projectStrictMatch, setProjectStrictMatch] = useState(false);
+  const [projectSheetId, setProjectSheetId] = useState('');
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [editFixedAmount, setEditFixedAmount] = useState('');
   const [editInstructions, setEditInstructions] = useState('');
+  const [editStrictMatch, setEditStrictMatch] = useState(false);
+  const [editSheetId, setEditSheetId] = useState('');
   const [accProvider, setAccProvider] = useState<PaymentProvider>(PaymentProvider.BKASH);
   const [accAlias, setAccAlias] = useState('');
   const [accMasked, setAccMasked] = useState('');
+  const [accProjectId, setAccProjectId] = useState('');
   const [devId, setDevId] = useState('');
   const [devName, setDevName] = useState('');
   const [devAccId, setDevAccId] = useState('');
@@ -60,6 +65,8 @@ export default function ProjectsAndDevicesPage() {
         projectCode,
         fixedAmount: projectFixedAmount.trim() || null,
         paymentInstructions: projectInstructions.trim() || null,
+        strictReceiverMatch: projectStrictMatch,
+        googleSheetId: projectSheetId.trim() || null,
       }),
     });
     const json = await res.json();
@@ -71,6 +78,8 @@ export default function ProjectsAndDevicesPage() {
     setProjectCode('');
     setProjectFixedAmount('');
     setProjectInstructions('');
+    setProjectStrictMatch(false);
+    setProjectSheetId('');
     setFeedback({ type: 'success', text: `Project ${json.data.project.project_code} created.` });
     refreshAll();
   }
@@ -81,6 +90,8 @@ export default function ProjectsAndDevicesPage() {
       p.fixed_amount != null && p.fixed_amount > 0 ? formatMinorUnits(p.fixed_amount) : ''
     );
     setEditInstructions(p.payment_instructions ?? '');
+    setEditStrictMatch(Boolean(p.strict_receiver_match));
+    setEditSheetId(p.google_sheet_id ?? '');
     setFeedback(null);
   }
 
@@ -94,6 +105,8 @@ export default function ProjectsAndDevicesPage() {
         id: projectId,
         fixedAmount: editFixedAmount.trim() || null,
         paymentInstructions: editInstructions.trim() || null,
+        strictReceiverMatch: editStrictMatch,
+        googleSheetId: editSheetId.trim() || null,
       }),
     });
     const json = await res.json();
@@ -119,6 +132,7 @@ export default function ProjectsAndDevicesPage() {
         provider: accProvider,
         accountAlias: accAlias,
         accountIdentifierMasked: accMasked,
+        projectId: accProjectId || null,
       }),
     });
     const json = await res.json();
@@ -131,10 +145,26 @@ export default function ProjectsAndDevicesPage() {
     }
     setAccAlias('');
     setAccMasked('');
+    setAccProjectId('');
     setFeedback({
       type: 'success',
       text: `Receiving account ${json.data.account.account_alias} added.`,
     });
+    refreshAll();
+  }
+
+  async function linkAccountProject(accountId: string, nextProjectId: string) {
+    setFeedback(null);
+    const res = await fetch('/api/admin/receiving-accounts', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: accountId, projectId: nextProjectId || null }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      setFeedback({ type: 'error', text: json.error?.message ?? 'Failed to link account project' });
+      return;
+    }
     refreshAll();
   }
 
@@ -175,6 +205,33 @@ export default function ProjectsAndDevicesPage() {
       setFeedback({ type: 'error', text: json.error?.message ?? 'Failed to update device status' });
       return;
     }
+    refreshAll();
+  }
+
+  async function rotateDeviceToken(device: ReceivingDevice) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Rotate Bearer token for ${device.device_id}? The old token will stop working immediately.`)
+    ) {
+      return;
+    }
+    setIssuedToken(null);
+    setFeedback(null);
+    const res = await fetch('/api/admin/devices', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: device.id, action: 'ROTATE_TOKEN' }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      setFeedback({ type: 'error', text: json.error?.message ?? 'Failed to rotate device token' });
+      return;
+    }
+    setIssuedToken(json.data.plainTextTokenOnce);
+    setFeedback({
+      type: 'success',
+      text: `Rotated token for ${device.device_id}. Copy the new Bearer token below.`,
+    });
     refreshAll();
   }
 
@@ -251,6 +308,13 @@ export default function ProjectsAndDevicesPage() {
           </button>
           <button
             type="button"
+            onClick={() => rotateDeviceToken(d)}
+            className="trx-btn border-amber-500/40 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-300"
+          >
+            Rotate Token
+          </button>
+          <button
+            type="button"
             onClick={() => deleteResource('/api/admin/devices', d.id, `device ${d.device_id}`)}
             className="trx-btn border-rose-500/40 px-2.5 py-1 text-xs text-rose-700 dark:text-rose-300"
           >
@@ -295,39 +359,57 @@ export default function ProjectsAndDevicesPage() {
             payments are auto-confirmed as VERIFIED.
           </p>
         </div>
-        <form onSubmit={createProject} className="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
-          <input
-            required
-            value={projectName}
-            onChange={(e) => setProjectName(e.target.value)}
-            placeholder="Project Name (e.g. T-Shirt Pre-Order)"
-            className="trx-input px-3 py-2 text-sm"
-          />
-          <input
-            required
-            value={projectCode}
-            onChange={(e) => setProjectCode(e.target.value)}
-            placeholder="Code (e.g. TSHIRT_2026)"
-            className="trx-input px-3 py-2 font-mono text-sm"
-          />
-          <input
-            type="number"
-            min="1"
-            step="0.01"
-            value={projectFixedAmount}
-            onChange={(e) => setProjectFixedAmount(e.target.value)}
-            placeholder="Fixed Amount BDT (Optional)"
-            className="trx-input px-3 py-2 text-sm"
-          />
-          <input
-            value={projectInstructions}
-            onChange={(e) => setProjectInstructions(e.target.value)}
-            placeholder="Send Money No. (e.g. bKash: 017...)"
-            className="trx-input px-3 py-2 text-sm"
-          />
-          <button type="submit" className="trx-cta px-4 py-2 text-xs">
-            Add Project
-          </button>
+        <form onSubmit={createProject} className="space-y-2.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
+            <input
+              required
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="Project Name (e.g. T-Shirt Pre-Order)"
+              className="trx-input px-3 py-2 text-sm"
+            />
+            <input
+              required
+              value={projectCode}
+              onChange={(e) => setProjectCode(e.target.value)}
+              placeholder="Code (e.g. TSHIRT_2026)"
+              className="trx-input px-3 py-2 font-mono text-sm"
+            />
+            <input
+              type="number"
+              min="1"
+              step="0.01"
+              value={projectFixedAmount}
+              onChange={(e) => setProjectFixedAmount(e.target.value)}
+              placeholder="Fixed Amount BDT (Optional)"
+              className="trx-input px-3 py-2 text-sm"
+            />
+            <input
+              value={projectInstructions}
+              onChange={(e) => setProjectInstructions(e.target.value)}
+              placeholder="Send Money No. (e.g. bKash: 017...)"
+              className="trx-input px-3 py-2 text-sm"
+            />
+            <button type="submit" className="trx-cta px-4 py-2 text-xs">
+              Add Project
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <input
+              value={projectSheetId}
+              onChange={(e) => setProjectSheetId(e.target.value)}
+              placeholder="Google Sheet ID for /pay form (Optional)"
+              className="trx-input min-w-[260px] flex-1 px-3 py-1.5 font-mono text-xs"
+            />
+            <label className="flex items-center gap-2 text-[var(--text-muted)]">
+              <input
+                type="checkbox"
+                checked={projectStrictMatch}
+                onChange={(e) => setProjectStrictMatch(e.target.checked)}
+              />
+              Strict project receiving account match
+            </label>
+          </div>
         </form>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {projects.map((p) => (
@@ -358,6 +440,22 @@ export default function ProjectsAndDevicesPage() {
                 </div>
               )}
 
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <a
+                  href={`/pay/${encodeURIComponent(p.project_code)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono text-[var(--accent)] hover:underline"
+                >
+                  /pay/{p.project_code}
+                </a>
+                {p.strict_receiver_match && (
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                    Strict Account
+                  </span>
+                )}
+              </div>
+
               {editingProjectId === p.id ? (
                 <form onSubmit={(e) => saveProjectAmount(e, p.id)} className="space-y-2 pt-1">
                   <input
@@ -375,6 +473,20 @@ export default function ProjectsAndDevicesPage() {
                     placeholder="Send Money Number / Instructions"
                     className="trx-input w-full px-2.5 py-1.5 text-xs"
                   />
+                  <input
+                    value={editSheetId}
+                    onChange={(e) => setEditSheetId(e.target.value)}
+                    placeholder="Google Sheet ID (Optional)"
+                    className="trx-input w-full px-2.5 py-1.5 font-mono text-xs"
+                  />
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                    <input
+                      type="checkbox"
+                      checked={editStrictMatch}
+                      onChange={(e) => setEditStrictMatch(e.target.checked)}
+                    />
+                    Require project-linked receiving account
+                  </label>
                   <div className="flex gap-2">
                     <button type="submit" className="trx-cta px-3 py-1 text-xs">
                       Save
@@ -457,34 +569,61 @@ export default function ProjectsAndDevicesPage() {
             placeholder="Masked ID (e.g. ****5678)"
             className="trx-input px-3 py-2 font-mono text-sm"
           />
+          <select
+            value={accProjectId}
+            onChange={(e) => setAccProjectId(e.target.value)}
+            className="trx-input px-3 py-2 text-sm"
+          >
+            <option value="">All Projects (Global)</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.project_code}
+              </option>
+            ))}
+          </select>
           <button type="submit" className="trx-cta px-4 py-2 text-xs">
             Add Account
           </button>
         </form>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {accounts.map((a) => (
-            <div key={a.id} className="trx-panel-sub flex items-start justify-between gap-2 p-3.5 text-sm">
-              <div>
-                <div className="font-semibold">
-                  {a.provider} — {a.account_alias}
+            <div key={a.id} className="trx-panel-sub space-y-2 p-3.5 text-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="font-semibold">
+                    {a.provider} — {a.account_alias}
+                  </div>
+                  <div className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
+                    {a.account_identifier_masked} ({a.currency})
+                  </div>
                 </div>
-                <div className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
-                  {a.account_identifier_masked} ({a.currency})
-                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    deleteResource(
+                      '/api/admin/receiving-accounts',
+                      a.id,
+                      `account ${a.account_alias}`
+                    )
+                  }
+                  className="trx-btn border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-700 dark:text-rose-300"
+                >
+                  Delete
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  deleteResource(
-                    '/api/admin/receiving-accounts',
-                    a.id,
-                    `account ${a.account_alias}`
-                  )
-                }
-                className="trx-btn border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-700 dark:text-rose-300"
+              <select
+                value={a.project_id ?? ''}
+                onChange={(e) => linkAccountProject(a.id, e.target.value)}
+                aria-label={`Project link for ${a.account_alias}`}
+                className="trx-input w-full px-2.5 py-1 text-xs"
               >
-                Delete
-              </button>
+                <option value="">Global (Any Project)</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Project: {p.project_code}
+                  </option>
+                ))}
+              </select>
             </div>
           ))}
         </div>

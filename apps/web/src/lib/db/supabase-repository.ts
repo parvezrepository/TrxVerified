@@ -63,7 +63,17 @@ export class SupabaseRepository implements DataRepository {
   async updateProject(
     id: string,
     patch: Partial<
-      Pick<Project, 'project_name' | 'description' | 'fixed_amount' | 'payment_instructions' | 'is_active'>
+      Pick<
+        Project,
+        | 'project_name'
+        | 'description'
+        | 'fixed_amount'
+        | 'payment_instructions'
+        | 'strict_receiver_match'
+        | 'google_sheet_id'
+        | 'google_sheet_tab'
+        | 'is_active'
+      >
     >
   ): Promise<Project | null> {
     const { data, error } = await this.db
@@ -146,6 +156,20 @@ export class SupabaseRepository implements DataRepository {
     return data;
   }
 
+  async updateReceivingAccount(
+    id: string,
+    patch: Partial<Pick<ReceivingAccount, 'project_id' | 'is_active'>>
+  ): Promise<ReceivingAccount | null> {
+    const { data, error } = await this.db
+      .from('receiving_accounts')
+      .update(patch)
+      .eq('id', id)
+      .select('*')
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  }
+
   async deleteReceivingAccount(id: string): Promise<boolean> {
     const { data, error } = await this.db
       .from('receiving_accounts')
@@ -192,6 +216,17 @@ export class SupabaseRepository implements DataRepository {
     const { data, error } = await this.db
       .from('receiving_devices')
       .update({ is_active: isActive })
+      .eq('id', id)
+      .select('id, device_id, device_name, receiving_account_id, is_active, last_seen_at, created_at')
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  }
+
+  async rotateDeviceToken(id: string, tokenHash: string): Promise<ReceivingDevice | null> {
+    const { data, error } = await this.db
+      .from('receiving_devices')
+      .update({ token_hash: tokenHash })
       .eq('id', id)
       .select('id, device_id, device_name, receiving_account_id, is_active, last_seen_at, created_at')
       .maybeSingle();
@@ -247,6 +282,49 @@ export class SupabaseRepository implements DataRepository {
     const { data, error } = await this.db.from('payment_orders').insert(input).select('*').single();
     if (error) throw error;
     return data;
+  }
+
+  async updateOrder(
+    id: string,
+    patch: Partial<
+      Pick<
+        PaymentOrder,
+        | 'customer_name'
+        | 'customer_phone'
+        | 'customer_email'
+        | 'total_amount'
+        | 'due_amount'
+        | 'payment_status'
+      >
+    >
+  ): Promise<PaymentOrder | null> {
+    const { data, error } = await this.db
+      .from('payment_orders')
+      .update(patch)
+      .eq('id', id)
+      .select('*')
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  }
+
+  async deleteOrder(id: string): Promise<'DELETED' | 'NOT_FOUND' | 'HAS_SUBMISSIONS'> {
+    const existing = await this.getOrderById(id);
+    if (!existing) return 'NOT_FOUND';
+
+    const { count, error: countErr } = await this.db
+      .from('payment_submissions')
+      .select('id', { count: 'exact', head: true })
+      .eq('order_id', id);
+    if (countErr) throw countErr;
+    if ((count ?? 0) > 0) return 'HAS_SUBMISSIONS';
+
+    const { error } = await this.db.from('payment_orders').delete().eq('id', id);
+    if (error) {
+      if (error.code === '23503') return 'HAS_SUBMISSIONS';
+      throw error;
+    }
+    return 'DELETED';
   }
 
   async updateOrderTotals(

@@ -67,6 +67,7 @@ function buildSubmissionPayload_(ss, sheet, rowIndex, rowObj, submissionId, defa
         'TRX ID',
       ]) || null,
     submittedAmount: pickedAmount || fixedAmountFallback || '0',
+    quantity: Number(pickField_(rowObj, ['Quantity', 'Qty', 'Item Quantity']) || '1') || 1,
     claimedReceiverAccount: pickField_(rowObj, ['Receiving Account', 'Receiver Account']) || null,
     purpose:
       pickField_(rowObj, [

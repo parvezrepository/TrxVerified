@@ -35,6 +35,8 @@ export default function SubmissionsPage() {
   const [total, setTotal] = useState(0);
   const pageSize = 25;
   const [loading, setLoading] = useState(true);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
 
   const fetchSubmissions = useCallback(async () => {
     setLoading(true);
@@ -76,6 +78,31 @@ export default function SubmissionsPage() {
     const json = await res.json();
     if (json.success && json.data.items.length > 0) {
       setSelectedDetails(json.data.items[0]);
+    }
+  }
+
+  async function resyncSubmission(sub: PaymentSubmission) {
+    setSyncingId(sub.id);
+    setSyncFeedback(null);
+    try {
+      const res = await fetch('/api/sync/submission', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ submissionId: sub.id }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setSyncFeedback(json.error?.message ?? `Failed to sync ${sub.submission_id}`);
+      } else {
+        setSyncFeedback(
+          `Synced ${sub.submission_id}: ${json.data.job.sync_status}${
+            json.data.job.last_error ? ` (${json.data.job.last_error})` : ''
+          }`
+        );
+        await fetchSubmissions();
+      }
+    } finally {
+      setSyncingId(null);
     }
   }
 
@@ -122,6 +149,11 @@ export default function SubmissionsPage() {
       render: (sub) => (
         <span className="font-semibold tabular-nums">
           {formatBdtLakh(sub.submitted_amount)}
+          {(sub.quantity ?? 1) > 1 && (
+            <span className="ml-1 font-mono text-[10px] text-[var(--text-muted)]">
+              (x{sub.quantity})
+            </span>
+          )}
         </span>
       ),
     },
@@ -140,16 +172,29 @@ export default function SubmissionsPage() {
       header: 'Action',
       align: 'right',
       render: (sub) => (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            inspectSubmission(sub);
-          }}
-          className="font-mono text-xs font-semibold text-[var(--accent)] hover:underline"
-        >
-          Inspect
-        </button>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={syncingId === sub.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              void resyncSubmission(sub);
+            }}
+            className="trx-btn px-2 py-0.5 text-[11px]"
+          >
+            {syncingId === sub.id ? 'Syncing...' : 'Re-sync'}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              inspectSubmission(sub);
+            }}
+            className="font-mono text-xs font-semibold text-[var(--accent)] hover:underline"
+          >
+            Inspect
+          </button>
+        </div>
       ),
     },
   ];
@@ -162,6 +207,12 @@ export default function SubmissionsPage() {
           Search user payment claims, inspect verification evidence, and verify sync status.
         </p>
       </header>
+
+      {syncFeedback && (
+        <div role="status" className="trx-panel px-4 py-2.5 text-xs text-[var(--text-muted)]">
+          {syncFeedback}
+        </div>
+      )}
 
       <Toolbar>
         <input

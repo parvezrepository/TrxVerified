@@ -49,9 +49,10 @@ export async function getDashboardSummary(
   const countSub = (status: VerificationStatus) =>
     allSubs.filter((s) => s.verification_status === status).length;
 
-  const totalExpectedMinor = orders.reduce((sum, o) => sum + o.total_amount, 0);
-  const totalVerifiedMinor = orders.reduce((sum, o) => sum + o.verified_amount, 0);
-  const totalDueMinor = orders.reduce((sum, o) => sum + Math.max(0, o.due_amount), 0);
+  const activeOrders = orders.filter((o) => o.payment_status !== OrderPaymentStatus.CANCELLED);
+  const totalExpectedMinor = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
+  const totalVerifiedMinor = activeOrders.reduce((sum, o) => sum + o.verified_amount, 0);
+  const totalDueMinor = activeOrders.reduce((sum, o) => sum + Math.max(0, o.due_amount), 0);
   const partiallyPaidMinor = orders
     .filter((o) => o.payment_status === OrderPaymentStatus.PARTIALLY_PAID)
     .reduce((sum, o) => sum + o.verified_amount, 0);

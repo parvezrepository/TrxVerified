@@ -21,6 +21,7 @@ export const SubmissionCreateSchema = z.object({
   provider: z.string().trim().min(1).max(64),
   submittedTrxId: z.string().trim().max(128).optional().nullable(),
   submittedAmount: amountInputSchema,
+  quantity: z.coerce.number().int().min(1).max(1000).default(1),
   claimedReceiverAccount: z.string().trim().max(128).optional().nullable(),
   purpose: z.string().trim().max(255).optional().nullable(),
   screenshotUrl: z.string().trim().url().optional().nullable().or(z.literal('')),
@@ -77,7 +78,35 @@ export const ProjectCreateSchema = z.object({
   description: z.string().trim().max(500).optional().nullable(),
   fixedAmount: optionalAmountInputSchema,
   paymentInstructions: z.string().trim().max(500).optional().nullable(),
+  strictReceiverMatch: z.boolean().default(false),
+  googleSheetId: z.string().trim().max(255).optional().nullable(),
+  googleSheetTab: z.string().trim().max(128).optional().nullable(),
   isActive: z.boolean().default(true),
+});
+
+export const PublicPreOrderSubmissionSchema = z.object({
+  projectCode: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(200),
+  customerPhone: z.string().trim().min(6).max(40),
+  email: z.string().trim().email().optional().nullable().or(z.literal('')),
+  provider: z.nativeEnum(PaymentProvider),
+  senderNumber: z.string().trim().min(6).max(40),
+  submittedTrxId: z.string().trim().min(3).max(128),
+  submittedAmount: optionalAmountInputSchema,
+  quantity: z.coerce.number().int().min(1).max(1000).default(1),
+  claimedReceiverAccount: z.string().trim().max(128).optional().nullable(),
+  notes: z.string().trim().max(500).optional().nullable(),
+  website: z.string().max(100).optional(), // Anti-spam honeypot field (must stay empty)
+});
+
+export const OrderPatchSchema = z.object({
+  id: z.string().uuid(),
+  customerName: z.string().trim().min(1).max(200).optional(),
+  customerPhone: z.string().trim().max(40).nullable().optional(),
+  customerEmail: z.string().trim().email().nullable().optional().or(z.literal('')),
+  totalAmount: amountInputSchema.optional(),
+  cancel: z.boolean().optional(),
+  reason: z.string().trim().max(500).optional(),
 });
 
 export const ReceivingAccountCreateSchema = z.object({

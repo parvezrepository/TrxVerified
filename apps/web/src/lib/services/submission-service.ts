@@ -100,12 +100,14 @@ export async function ingestSubmission(
   const initialStatus =
     normalizedTrx.length === 0 ? VerificationStatus.NEEDS_REVIEW : VerificationStatus.PENDING;
 
-  // When a project enforces a fixed amount and the Google Form omitted an amount field (0),
-  // default the claim amount to the project's configured fixed amount.
+  const quantity = Math.max(1, Math.trunc(input.quantity ?? 1));
+  const unitFixedAmount =
+    project.fixed_amount != null && project.fixed_amount > 0 ? project.fixed_amount : null;
+
+  // When a project enforces a fixed unit amount and the form omitted an amount field (0),
+  // default the claim amount to (quantity * fixed_amount).
   const effectiveSubmittedAmount =
-    amountMinor === 0 && project.fixed_amount != null && project.fixed_amount > 0
-      ? project.fixed_amount
-      : amountMinor;
+    amountMinor === 0 && unitFixedAmount !== null ? unitFixedAmount * quantity : amountMinor;
 
   const { record, created } = await repo.upsertSubmission({
     submission_id: input.submissionId,
@@ -119,12 +121,14 @@ export async function ingestSubmission(
     provider,
     submitted_trx_id: normalizedTrx,
     submitted_amount: effectiveSubmittedAmount,
+    quantity,
+    unit_amount: unitFixedAmount,
     claimed_receiver_account: input.claimedReceiverAccount ?? null,
     purpose: input.purpose ?? null,
     screenshot_url: input.screenshotUrl || null,
     form_response_raw: input.formResponseRaw,
-    google_sheet_id: input.googleSheetId ?? null,
-    google_sheet_tab: input.googleSheetTab ?? null,
+    google_sheet_id: input.googleSheetId ?? project.google_sheet_id ?? null,
+    google_sheet_tab: input.googleSheetTab ?? project.google_sheet_tab ?? null,
     google_sheet_row_reference: input.googleSheetRowReference ?? null,
     verification_status: initialStatus,
     synchronization_status: SyncStatus.PENDING_SYNC,

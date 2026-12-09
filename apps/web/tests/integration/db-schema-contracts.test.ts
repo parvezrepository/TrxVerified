@@ -20,14 +20,17 @@ describe('Phase 1 & 7 Database Schema & Migration Contracts', () => {
   const sql0001 = readSql('supabase/migrations/0001_init_enums_and_core_tables.sql');
   const sql0002 = readSql('supabase/migrations/0002_indexes_constraints_triggers.sql');
   const sql0003 = readSql('supabase/migrations/0003_rls_policies.sql');
+  const sql0004 = readSql('supabase/migrations/0004_project_fixed_amount.sql');
+  const sql0005 = readSql('supabase/migrations/0005_preorder_and_account_routing.sql');
   const seedSql = readSql('supabase/seed.sql');
 
   it('defines canonical verification_status, order_payment_status, and sync_status enums', () => {
+    const allSchemaSql = `${sql0001}\n${sql0004}\n${sql0005}`;
     for (const status of Object.values(VerificationStatus)) {
       expect(sql0001).toContain(`'${status}'`);
     }
     for (const status of Object.values(OrderPaymentStatus)) {
-      expect(sql0001).toContain(`'${status}'`);
+      expect(allSchemaSql).toContain(`'${status}'`);
     }
     for (const status of Object.values(SyncStatus)) {
       expect(sql0001).toContain(`'${status}'`);

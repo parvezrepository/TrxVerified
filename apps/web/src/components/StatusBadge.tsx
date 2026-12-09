@@ -32,6 +32,8 @@ const STATUS_STYLES: Record<string, string> = {
 
   REJECTED:
     'border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300',
+  CANCELLED:
+    'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300',
   FAILED:
     'border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300',
 };

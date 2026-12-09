@@ -292,17 +292,19 @@ export async function matchSubmission(
     (candidate.parsing_confidence !== null && candidate.parsing_confidence < MIN_AUTO_VERIFY_CONFIDENCE);
 
   const project = await repo.getProjectById(submission.project_id);
-  const fixedProjectAmount =
+  const unitFixedAmount =
     project?.fixed_amount !== undefined && project?.fixed_amount !== null && project.fixed_amount > 0
       ? project.fixed_amount
       : null;
+  const quantity = submission.quantity && submission.quantity > 0 ? Math.trunc(submission.quantity) : 1;
+  const expectedFixedTotal = unitFixedAmount !== null ? unitFixedAmount * quantity : null;
 
   const trxMatch = Boolean(candidate.trx_id && candidate.trx_id === submission.submitted_trx_id);
   const providerMatch = candidate.provider === submission.provider;
-  const amountMatch = fixedProjectAmount !== null
+  const amountMatch = expectedFixedTotal !== null
     ? candidate.received_amount !== null &&
-      candidate.received_amount === fixedProjectAmount &&
-      (submission.submitted_amount === 0 || submission.submitted_amount === fixedProjectAmount)
+      candidate.received_amount === expectedFixedTotal &&
+      (submission.submitted_amount === 0 || submission.submitted_amount === expectedFixedTotal)
     : candidate.received_amount !== null && candidate.received_amount === submission.submitted_amount;
 
   // Sender validation: both present & equal; missing sender cannot auto-verify
@@ -312,18 +314,29 @@ export async function matchSubmission(
       submission.sender_number === candidate.sender_number
   );
 
-  // Receiving account validation
+  // Receiving account validation (claimed account + optional strict project-account routing)
   let receiverMatch = true;
+  let receiverMismatchReason = 'Claimed receiving account does not match actual receiving account';
+
+  const actualAccount = candidate.receiving_account_id
+    ? await repo.findReceivingAccountById(candidate.receiving_account_id)
+    : null;
+
   if (submission.claimed_receiver_account) {
-    if (!candidate.receiving_account_id) {
+    if (!actualAccount) {
       receiverMatch = false;
     } else {
-      const acc = await repo.findReceivingAccountById(candidate.receiving_account_id);
-      receiverMatch = Boolean(
-        acc &&
-          (receiverAccountsMatch(submission.claimed_receiver_account, acc.account_identifier_masked) ||
-            receiverAccountsMatch(submission.claimed_receiver_account, acc.account_alias))
-      );
+      receiverMatch =
+        receiverAccountsMatch(submission.claimed_receiver_account, actualAccount.account_identifier_masked) ||
+        receiverAccountsMatch(submission.claimed_receiver_account, actualAccount.account_alias);
+    }
+  }
+
+  if (receiverMatch && project?.strict_receiver_match) {
+    if (!actualAccount || !actualAccount.is_active || actualAccount.project_id !== project.id) {
+      receiverMatch = false;
+      receiverMismatchReason =
+        'Incoming transaction arrived on a receiving account not strictly linked to this project';
     }
   }
 
@@ -353,8 +366,8 @@ export async function matchSubmission(
   // Case 03: Amount mismatch -> NEEDS_REVIEW
   if (!amountMatch) {
     const mismatchReason =
-      fixedProjectAmount !== null
-        ? `Fixed project amount mismatch: expected ${fixedProjectAmount} minor units, submitted ${submission.submitted_amount}, received ${candidate.received_amount}`
+      expectedFixedTotal !== null
+        ? `Fixed project amount mismatch (${quantity} x ${unitFixedAmount}): expected ${expectedFixedTotal} minor units, submitted ${submission.submitted_amount}, received ${candidate.received_amount}`
         : `Amount mismatch: submitted ${submission.submitted_amount} minor units vs received ${candidate.received_amount}`;
     return recordSubmissionOutcome({
       repo,
@@ -402,7 +415,7 @@ export async function matchSubmission(
       providerMatch,
       receiverMatch: false,
       method: 'AUTO_MATCHER',
-      reason: 'Claimed receiving account does not match actual receiving account',
+      reason: receiverMismatchReason,
       verifiedAmount: 0,
     });
   }

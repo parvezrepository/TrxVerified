@@ -130,15 +130,54 @@ export async function syncSubmissionRowToSheet(
   if (!sub) return;
 
   const targetTab = sub.google_sheet_tab?.trim() || SHEET_TABS.FORM_RESPONSES;
-  const headerMap = await gateway.ensureHeaders(targetTab, FORM_SYSTEM_COLUMNS);
+  const isPublicWebForm =
+    sub.form_response_raw &&
+    typeof sub.form_response_raw === 'object' &&
+    (sub.form_response_raw as Record<string, unknown>).source === 'PUBLIC_PREORDER_FORM';
+  const requiredHeaders = isPublicWebForm
+    ? [
+        'Timestamp',
+        'Full Name',
+        'Phone Number',
+        'Payment Method',
+        'Sender Number',
+        'Transaction ID (TRX ID)',
+        'Submitted Amount',
+        'Quantity',
+        'Notes',
+        ...FORM_SYSTEM_COLUMNS,
+      ]
+    : FORM_SYSTEM_COLUMNS;
+
+  const headerMap = await gateway.ensureHeaders(targetTab, requiredHeaders);
   const rows = await gateway.readRows(targetTab);
   const subIdCol = headerMap.get('Submission ID')!;
   let rowNumber = findRowByKey(rows, subIdCol, sub.submission_id);
 
-  // If the row is missing (e.g., seeded API submission before sheet row existed), append only system keys
+  // If the row is missing (e.g., seeded API submission or /pay/[projectCode] submission), append row safely
   if (!rowNumber) {
     const newRow = new Array(Math.max(headerMap.size, ...headerMap.values())).fill('');
     newRow[subIdCol - 1] = sub.submission_id;
+
+    if (isPublicWebForm) {
+      const raw = sub.form_response_raw as Record<string, unknown>;
+      const publicFields: Record<string, string> = {
+        Timestamp: sub.submitted_at,
+        'Full Name': sub.name,
+        'Phone Number': sub.customer_phone ?? '',
+        'Payment Method': sub.provider,
+        'Sender Number': sub.sender_number ?? '',
+        'Transaction ID (TRX ID)': sub.submitted_trx_id,
+        'Submitted Amount': formatMinorUnits(sub.submitted_amount),
+        Quantity: String(sub.quantity ?? 1),
+        Notes: typeof raw.notes === 'string' ? raw.notes : '',
+      };
+      for (const [header, val] of Object.entries(publicFields)) {
+        const col = headerMap.get(header);
+        if (col) newRow[col - 1] = val;
+      }
+    }
+
     await gateway.appendRows(targetTab, [newRow]);
     const refreshed = await gateway.readRows(targetTab);
     rowNumber = findRowByKey(refreshed, subIdCol, sub.submission_id);
@@ -296,9 +335,10 @@ export async function syncSummaryTabToSheet(
     : allSubs;
 
   const scopedOrderIds = new Set(scopedSubs.map((s) => s.order_id).filter(Boolean));
-  const scopedOrders = isPerSheetScope
+  const scopedOrders = (isPerSheetScope
     ? orders.filter((o) => scopedOrderIds.has(o.id))
-    : orders;
+    : orders
+  ).filter((o) => o.payment_status !== OrderPaymentStatus.CANCELLED);
 
   let scopedIncomingCount = allIncoming.length;
   let unmatchedIncomingCount = allIncoming.filter(

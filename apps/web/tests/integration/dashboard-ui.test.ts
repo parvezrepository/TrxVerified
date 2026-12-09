@@ -9,6 +9,7 @@ import {
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/submissions',
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({
     push: vi.fn(),
     refresh: vi.fn(),
@@ -39,6 +40,7 @@ const { default: ReportsPage } = await import('@/app/(dashboard)/reports/page');
 const { default: ManualReviewPage } = await import('@/app/(dashboard)/review/page');
 const { default: SubmissionsPage } = await import('@/app/(dashboard)/submissions/page');
 const { default: SyncStatusPage } = await import('@/app/(dashboard)/sync/page');
+const { default: PublicStatusPage } = await import('@/app/status/page');
 const { DashboardShell } = await import('@/components/DashboardShell');
 const { StatusBadge } = await import('@/components/StatusBadge');
 
@@ -150,5 +152,8 @@ describe('Phase 7 Dashboard UI Component & SSR Render Verification', () => {
       expect(html.length, `${page.name} rendered empty HTML`).toBeGreaterThan(20);
       expect(html, `${page.name} missing expected heading/state`).toContain(page.expectedText);
     }
+
+    const statusHtml = renderToStaticMarkup(React.createElement(PublicStatusPage));
+    expect(statusHtml.length).toBeGreaterThan(20);
   });
 });

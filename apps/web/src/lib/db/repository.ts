@@ -60,7 +60,17 @@ export interface DataRepository {
   updateProject(
     id: string,
     patch: Partial<
-      Pick<Project, 'project_name' | 'description' | 'fixed_amount' | 'payment_instructions' | 'is_active'>
+      Pick<
+        Project,
+        | 'project_name'
+        | 'description'
+        | 'fixed_amount'
+        | 'payment_instructions'
+        | 'strict_receiver_match'
+        | 'google_sheet_id'
+        | 'google_sheet_tab'
+        | 'is_active'
+      >
     >
   ): Promise<Project | null>;
   deleteProject(id: string): Promise<'DELETED' | 'NOT_FOUND' | 'HAS_RECORDS'>;
@@ -70,6 +80,10 @@ export interface DataRepository {
   findReceivingAccountById(id: string): Promise<ReceivingAccount | null>;
   findReceivingAccountByAlias(provider: PaymentProvider, alias: string): Promise<ReceivingAccount | null>;
   createReceivingAccount(input: Omit<ReceivingAccount, 'id' | 'created_at'>): Promise<ReceivingAccount>;
+  updateReceivingAccount(
+    id: string,
+    patch: Partial<Pick<ReceivingAccount, 'project_id' | 'is_active'>>
+  ): Promise<ReceivingAccount | null>;
   deleteReceivingAccount(id: string): Promise<boolean>;
 
   // Receiving Devices
@@ -77,6 +91,7 @@ export interface DataRepository {
   listDevices(): Promise<ReceivingDevice[]>;
   createDevice(input: Omit<ReceivingDeviceWithHash, 'id' | 'created_at' | 'last_seen_at'>): Promise<ReceivingDevice>;
   updateDeviceStatus(id: string, isActive: boolean): Promise<ReceivingDevice | null>;
+  rotateDeviceToken(id: string, tokenHash: string): Promise<ReceivingDevice | null>;
   deleteDevice(id: string): Promise<boolean>;
   touchDeviceLastSeen(deviceId: string, seenAt: string): Promise<void>;
 
@@ -85,6 +100,21 @@ export interface DataRepository {
   getOrderByReference(ref: string): Promise<PaymentOrder | null>;
   listOrders(projectId?: string): Promise<PaymentOrder[]>;
   createOrder(input: Omit<PaymentOrder, 'id' | 'created_at' | 'updated_at'>): Promise<PaymentOrder>;
+  updateOrder(
+    id: string,
+    patch: Partial<
+      Pick<
+        PaymentOrder,
+        | 'customer_name'
+        | 'customer_phone'
+        | 'customer_email'
+        | 'total_amount'
+        | 'due_amount'
+        | 'payment_status'
+      >
+    >
+  ): Promise<PaymentOrder | null>;
+  deleteOrder(id: string): Promise<'DELETED' | 'NOT_FOUND' | 'HAS_SUBMISSIONS'>;
   updateOrderTotals(
     id: string,
     patch: { verified_amount: number; due_amount: number; payment_status: OrderPaymentStatus }

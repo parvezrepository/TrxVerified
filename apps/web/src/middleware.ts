@@ -3,7 +3,10 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 const PUBLIC_PATHS = [
   '/login',
+  '/status',
+  '/pay',
   '/api/health',
+  '/api/public',
   '/api/submissions',
   '/api/incoming-transactions',
   '/api/cron/sync-retry',

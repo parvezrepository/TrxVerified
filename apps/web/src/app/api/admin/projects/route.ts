@@ -12,6 +12,9 @@ const ProjectPatchSchema = z.object({
   description: z.string().trim().max(500).nullable().optional(),
   fixedAmount: z.union([z.string(), z.number().nonnegative()]).nullable().optional(),
   paymentInstructions: z.string().trim().max(500).nullable().optional(),
+  strictReceiverMatch: z.boolean().optional(),
+  googleSheetId: z.string().trim().max(255).nullable().optional(),
+  googleSheetTab: z.string().trim().max(128).nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -76,6 +79,9 @@ export async function POST(request: NextRequest) {
       description: parsed.data.description ?? null,
       fixed_amount: fixedAmountRes.value ?? null,
       payment_instructions: parsed.data.paymentInstructions?.trim() || null,
+      strict_receiver_match: parsed.data.strictReceiverMatch,
+      google_sheet_id: parsed.data.googleSheetId?.trim() || null,
+      google_sheet_tab: parsed.data.googleSheetTab?.trim() || null,
       is_active: parsed.data.isActive,
     });
     return apiSuccess({ project }, 201);
@@ -118,6 +124,15 @@ export async function PATCH(request: NextRequest) {
       ...(fixedAmountRes.value !== undefined ? { fixed_amount: fixedAmountRes.value } : {}),
       ...(parsed.data.paymentInstructions !== undefined
         ? { payment_instructions: parsed.data.paymentInstructions?.trim() || null }
+        : {}),
+      ...(parsed.data.strictReceiverMatch !== undefined
+        ? { strict_receiver_match: parsed.data.strictReceiverMatch }
+        : {}),
+      ...(parsed.data.googleSheetId !== undefined
+        ? { google_sheet_id: parsed.data.googleSheetId?.trim() || null }
+        : {}),
+      ...(parsed.data.googleSheetTab !== undefined
+        ? { google_sheet_tab: parsed.data.googleSheetTab?.trim() || null }
         : {}),
       ...(parsed.data.isActive !== undefined ? { is_active: parsed.data.isActive } : {}),
     });

@@ -13,8 +13,11 @@ export interface Project {
   project_name: string;
   project_code: string;
   description: string | null;
-  fixed_amount?: number | null; // Optional fixed amount in minor units (e.g. poisha)
+  fixed_amount?: number | null; // Optional fixed amount per unit in minor units (e.g. poisha)
   payment_instructions?: string | null; // Optional Send Money number / payment instructions
+  strict_receiver_match?: boolean; // When true, incoming tx must land on a project-linked receiving account
+  google_sheet_id?: string | null; // Optional default spreadsheet ID for public /pay submissions
+  google_sheet_tab?: string | null; // Optional default sheet tab name
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -74,6 +77,8 @@ export interface PaymentSubmission {
   provider: PaymentProvider;
   submitted_trx_id: string;
   submitted_amount: number; // Integer minor units
+  quantity?: number; // Integer item quantity (defaults to 1)
+  unit_amount?: number | null; // Snapshot of project fixed unit amount in minor units when applicable
   claimed_receiver_account: string | null;
   purpose: string | null;
   screenshot_url: string | null;

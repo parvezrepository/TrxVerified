@@ -20,6 +20,7 @@ export const OrderPaymentStatus = {
   OVERPAID: 'OVERPAID',
   REFUND_PENDING: 'REFUND_PENDING',
   REFUNDED: 'REFUNDED',
+  CANCELLED: 'CANCELLED',
 } as const;
 export type OrderPaymentStatus = (typeof OrderPaymentStatus)[keyof typeof OrderPaymentStatus];
 

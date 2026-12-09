@@ -43,10 +43,11 @@ export async function recalculateOrderTotals(
   const order = await repo.getOrderById(orderId);
   if (!order) return null;
 
-  // Preserve manual refund lifecycle states
+  // Preserve manual refund and cancelled lifecycle states
   if (
     order.payment_status === OrderPaymentStatus.REFUND_PENDING ||
-    order.payment_status === OrderPaymentStatus.REFUNDED
+    order.payment_status === OrderPaymentStatus.REFUNDED ||
+    order.payment_status === OrderPaymentStatus.CANCELLED
   ) {
     return order;
   }
