@@ -175,6 +175,14 @@ export interface DataRepository {
 
   // Lightweight aggregate status projections (optional fast-path for dashboard summary)
   listSubmissionStatuses?(projectId?: string): Promise<VerificationStatus[]>;
+  getStandaloneVerifiedMinor?(projectId?: string): Promise<number>;
   listIncomingStatuses?(): Promise<VerificationStatus[]>;
   listSyncStatuses?(): Promise<SyncStatus[]>;
+
+  // Admin maintenance: clears transactional ledger data while preserving projects, accounts, devices, and audit logs
+  resetLedgerData(): Promise<{
+    submissionsDeleted: number;
+    incomingDeleted: number;
+    ordersDeleted: number;
+  }>;
 }

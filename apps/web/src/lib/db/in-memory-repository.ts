@@ -611,4 +611,20 @@ export class InMemoryRepository implements DataRepository {
     this.syncJobs.set(id, updated);
     return updated;
   }
+
+  async resetLedgerData(): Promise<{
+    submissionsDeleted: number;
+    incomingDeleted: number;
+    ordersDeleted: number;
+  }> {
+    const submissionsDeleted = this.submissions.size;
+    const incomingDeleted = this.incomingTransactions.size;
+    const ordersDeleted = this.orders.size;
+    this.verificationRecords.clear();
+    this.syncJobs.clear();
+    this.submissions.clear();
+    this.incomingTransactions.clear();
+    this.orders.clear();
+    return { submissionsDeleted, incomingDeleted, ordersDeleted };
+  }
 }

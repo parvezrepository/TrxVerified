@@ -34,12 +34,35 @@ export interface DashboardSummaryData {
   };
 }
 
+async function computeStandaloneVerifiedMinorFallback(
+  repo: DataRepository,
+  projectId?: string
+): Promise<number> {
+  const allSubs = await fetchAllSubmissions(repo, projectId);
+  const standaloneVerified = allSubs.filter(
+    (s) => !s.order_id && s.verification_status === VerificationStatus.VERIFIED
+  );
+  if (standaloneVerified.length === 0) return 0;
+
+  const verifs = await Promise.all(
+    standaloneVerified.map((s) => repo.getLatestVerificationBySubmission(s.id))
+  );
+  return standaloneVerified.reduce((sum, sub, idx) => {
+    const vr = verifs[idx];
+    const amt =
+      vr && vr.match_status === VerificationStatus.VERIFIED
+        ? vr.verified_amount
+        : sub.submitted_amount;
+    return sum + amt;
+  }, 0);
+}
+
 /** Computes authoritative dashboard overview & financial summary directly from DB records. */
 export async function getDashboardSummary(
   repo: DataRepository,
   projectId?: string
 ): Promise<DashboardSummaryData> {
-  const [subStatuses, incStatuses, orders, syncStatuses] = await Promise.all([
+  const [subStatuses, incStatuses, orders, syncStatuses, standaloneVerifiedMinor] = await Promise.all([
     repo.listSubmissionStatuses
       ? repo.listSubmissionStatuses(projectId)
       : fetchAllSubmissions(repo, projectId).then((list) => list.map((s) => s.verification_status)),
@@ -50,14 +73,19 @@ export async function getDashboardSummary(
     repo.listSyncStatuses
       ? repo.listSyncStatuses()
       : repo.listSyncJobs().then((list) => list.map((j) => j.sync_status)),
+    repo.getStandaloneVerifiedMinor
+      ? repo.getStandaloneVerifiedMinor(projectId)
+      : computeStandaloneVerifiedMinorFallback(repo, projectId),
   ]);
 
   const countSub = (status: VerificationStatus) =>
     subStatuses.filter((s) => s === status).length;
 
   const activeOrders = orders.filter((o) => o.payment_status !== OrderPaymentStatus.CANCELLED);
-  const totalExpectedMinor = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
-  const totalVerifiedMinor = activeOrders.reduce((sum, o) => sum + o.verified_amount, 0);
+  const totalExpectedMinor =
+    activeOrders.reduce((sum, o) => sum + o.total_amount, 0) + standaloneVerifiedMinor;
+  const totalVerifiedMinor =
+    activeOrders.reduce((sum, o) => sum + o.verified_amount, 0) + standaloneVerifiedMinor;
   const totalDueMinor = activeOrders.reduce((sum, o) => sum + Math.max(0, o.due_amount), 0);
   const partiallyPaidMinor = orders
     .filter((o) => o.payment_status === OrderPaymentStatus.PARTIALLY_PAID)

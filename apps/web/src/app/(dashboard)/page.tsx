@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check, Copy } from 'lucide-react';
+import { ArrowRight, Check, Copy, RotateCcw } from 'lucide-react';
 import type { PaymentSubmission } from '@trxverified/shared';
 import { StatusBadge } from '@/components/StatusBadge';
 import {
@@ -10,8 +10,11 @@ import {
   LiquidLedger,
   type LiquidLedgerHandle,
 } from '@/components/ui/LiquidLedger';
-import { useThemeMode } from '@/components/ui/ThemeContext';
-import { fetchDashboardSummaryCached } from '@/lib/client/summary-cache';
+import { QUEUE_COUNT_EVENT, useThemeMode } from '@/components/ui/ThemeContext';
+import {
+  fetchDashboardSummaryCached,
+  invalidateDashboardSummaryCache,
+} from '@/lib/client/summary-cache';
 import { formatBdtLakh } from '@/lib/format-money';
 import type { AttentionPreviewItem } from '@/lib/mock-data';
 import type { DashboardSummaryData } from '@/lib/services/dashboard-service';
@@ -23,47 +26,83 @@ export default function DashboardOverviewPage() {
   const [attentionRows, setAttentionRows] = useState<AttentionPreviewItem[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+
+  const loadOverview = useCallback(async () => {
+    try {
+      const [sumJson, subJson] = await Promise.all([
+        fetchDashboardSummaryCached(),
+        fetch('/api/submissions?limit=5').then((res) => res.json()).catch(() => null),
+      ]);
+      if (sumJson.success) {
+        setSummary(sumJson.data);
+        const ov = sumJson.data?.overview;
+        if (ov) {
+          window.dispatchEvent(
+            new CustomEvent(QUEUE_COUNT_EVENT, {
+              detail: {
+                count:
+                  (ov.needsReviewTransactions ?? 0) +
+                  (ov.duplicateTransactions ?? 0) +
+                  (ov.pendingTransactions ?? 0),
+              },
+            })
+          );
+        }
+      } else {
+        setError(sumJson.error?.message ?? 'Failed to load summary');
+      }
+
+      if (subJson?.success && Array.isArray(subJson.data?.items) && subJson.data.items.length > 0) {
+        const mapped: AttentionPreviewItem[] = (subJson.data.items as PaymentSubmission[])
+          .slice(0, 5)
+          .map((sub) => ({
+            id: sub.id,
+            submissionId: sub.submission_id,
+            payerName: sub.name,
+            trxId: sub.submitted_trx_id || 'MISSING',
+            provider: sub.provider,
+            amountMinor: sub.submitted_amount,
+            status: sub.verification_status,
+          }));
+        setAttentionRows(mapped);
+      } else {
+        setAttentionRows([]);
+      }
+    } catch {
+      setError('Unable to reach dashboard summary API');
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
+    void loadOverview();
+  }, [loadOverview]);
 
-    Promise.all([
-      fetchDashboardSummaryCached(),
-      fetch('/api/submissions?limit=5').then((res) => res.json()).catch(() => null),
-    ])
-      .then(([sumJson, subJson]) => {
-        if (!active) return;
-        if (sumJson.success) {
-          setSummary(sumJson.data);
-        } else {
-          setError(sumJson.error?.message ?? 'Failed to load summary');
-        }
+  async function handleResetLedger() {
+    if (typeof window === 'undefined') return;
+    const typed = window.prompt(
+      'Reset all submissions, incoming events, orders, and sync jobs to 0?\n(Projects, Receiving Accounts, and Android Devices will NOT be deleted.)\n\nType RESET to confirm:'
+    );
+    if (typed !== 'RESET') return;
 
-        if (subJson?.success && Array.isArray(subJson.data?.items) && subJson.data.items.length > 0) {
-          const mapped: AttentionPreviewItem[] = (subJson.data.items as PaymentSubmission[])
-            .slice(0, 5)
-            .map((sub) => ({
-              id: sub.id,
-              submissionId: sub.submission_id,
-              payerName: sub.name,
-              trxId: sub.submitted_trx_id || 'MISSING',
-              provider: sub.provider,
-              amountMinor: sub.submitted_amount,
-              status: sub.verification_status,
-            }));
-          setAttentionRows(mapped);
-        } else {
-          setAttentionRows([]);
-        }
-      })
-      .catch(() => {
-        if (active) setError('Unable to reach dashboard summary API');
+    setResetting(true);
+    try {
+      const res = await fetch('/api/admin/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmText: 'RESET' }),
       });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        window.alert(json.error?.message ?? 'Failed to reset ledger data');
+        return;
+      }
+      invalidateDashboardSummaryCache();
+      await loadOverview();
+    } finally {
+      setResetting(false);
+    }
+  }
 
   function copyTrx(trxId: string, rowId: string) {
     if (!trxId || trxId === 'MISSING') return;
@@ -139,6 +178,16 @@ export default function DashboardOverviewPage() {
             </span>
             <span>PostgreSQL Live</span>
           </div>
+
+          <button
+            type="button"
+            disabled={resetting}
+            onClick={handleResetLedger}
+            className="trx-btn border-rose-500/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 disabled:opacity-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>{resetting ? 'Resetting...' : 'Reset Totals'}</span>
+          </button>
 
           <Link
             href="/review"

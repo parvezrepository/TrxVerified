@@ -375,8 +375,18 @@ export async function syncSummaryTabToSheet(
   const countSub = (st: VerificationStatus) =>
     scopedSubs.filter((s) => s.verification_status === st).length;
 
-  const totalExpectedMinor = scopedOrders.reduce((acc, o) => acc + o.total_amount, 0);
-  const totalVerifiedMinor = scopedOrders.reduce((acc, o) => acc + o.verified_amount, 0);
+  const standaloneVerifiedSubs = scopedSubs.filter(
+    (s) => !s.order_id && s.verification_status === VerificationStatus.VERIFIED
+  );
+  const standaloneVerifiedMinor = standaloneVerifiedSubs.reduce(
+    (acc, s) => acc + s.submitted_amount,
+    0
+  );
+
+  const totalExpectedMinor =
+    scopedOrders.reduce((acc, o) => acc + o.total_amount, 0) + standaloneVerifiedMinor;
+  const totalVerifiedMinor =
+    scopedOrders.reduce((acc, o) => acc + o.verified_amount, 0) + standaloneVerifiedMinor;
   const totalDueMinor = scopedOrders.reduce((acc, o) => acc + o.due_amount, 0);
 
   const metrics: Array<[string, string | number]> = [

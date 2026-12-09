@@ -724,6 +724,42 @@ export class SupabaseRepository implements DataRepository {
     return (data ?? []).map((r) => r.verification_status as VerificationStatus);
   }
 
+  async getStandaloneVerifiedMinor(projectId?: string): Promise<number> {
+    let query = this.db
+      .from('payment_submissions')
+      .select('id, submitted_amount')
+      .eq('verification_status', 'VERIFIED')
+      .is('order_id', null);
+    if (projectId) query = query.eq('project_id', projectId);
+
+    const { data: subs, error: subErr } = await query;
+    if (subErr) throw subErr;
+    if (!subs || subs.length === 0) return 0;
+
+    const subIds = subs.map((s) => s.id as string);
+    const { data: verifs, error: verifErr } = await this.db
+      .from('verification_records')
+      .select('submission_id, verified_amount, created_at')
+      .in('submission_id', subIds)
+      .eq('match_status', 'VERIFIED')
+      .order('created_at', { ascending: false });
+    if (verifErr) throw verifErr;
+
+    const latestVerifiedBySub = new Map<string, number>();
+    for (const v of verifs ?? []) {
+      const sid = v.submission_id as string;
+      if (!latestVerifiedBySub.has(sid)) {
+        latestVerifiedBySub.set(sid, Number(v.verified_amount ?? 0));
+      }
+    }
+
+    return subs.reduce(
+      (sum, s) =>
+        sum + (latestVerifiedBySub.get(s.id as string) ?? Number(s.submitted_amount ?? 0)),
+      0
+    );
+  }
+
   async listIncomingStatuses(): Promise<VerificationStatus[]> {
     const { data, error } = await this.db.from('incoming_transactions').select('match_status');
     if (error) throw error;
@@ -734,5 +770,52 @@ export class SupabaseRepository implements DataRepository {
     const { data, error } = await this.db.from('sync_jobs').select('sync_status');
     if (error) throw error;
     return (data ?? []).map((r) => r.sync_status as SyncStatus);
+  }
+
+  async resetLedgerData(): Promise<{
+    submissionsDeleted: number;
+    incomingDeleted: number;
+    ordersDeleted: number;
+  }> {
+    const [
+      { count: subCount },
+      { count: incCount },
+      { count: ordCount },
+    ] = await Promise.all([
+      this.db.from('payment_submissions').select('id', { count: 'exact', head: true }),
+      this.db.from('incoming_transactions').select('id', { count: 'exact', head: true }),
+      this.db.from('payment_orders').select('id', { count: 'exact', head: true }),
+    ]);
+
+    const notNullFilter = '00000000-0000-0000-0000-000000000000';
+    const { error: e1 } = await this.db
+      .from('verification_records')
+      .delete()
+      .neq('id', notNullFilter);
+    if (e1) throw e1;
+
+    const { error: e2 } = await this.db.from('sync_jobs').delete().neq('id', notNullFilter);
+    if (e2) throw e2;
+
+    const { error: e3 } = await this.db
+      .from('payment_submissions')
+      .delete()
+      .neq('id', notNullFilter);
+    if (e3) throw e3;
+
+    const { error: e4 } = await this.db
+      .from('incoming_transactions')
+      .delete()
+      .neq('id', notNullFilter);
+    if (e4) throw e4;
+
+    const { error: e5 } = await this.db.from('payment_orders').delete().neq('id', notNullFilter);
+    if (e5) throw e5;
+
+    return {
+      submissionsDeleted: subCount ?? 0,
+      incomingDeleted: incCount ?? 0,
+      ordersDeleted: ordCount ?? 0,
+    };
   }
 }

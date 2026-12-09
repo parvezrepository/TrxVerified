@@ -376,4 +376,62 @@ describe('Pre-order & Operations Upgrades (Features 1–6)', () => {
     expect(rows[1]![headers.indexOf('Submission ID')]).toBe('SUB-RACE-001');
     expect(rows[1]![headers.indexOf('Verification Status')]).toBe(VerificationStatus.PENDING);
   });
+
+  it('6. Standalone VERIFIED submissions count in dashboard financial totals and resetLedgerData clears transactions while preserving projects/devices', async () => {
+    const proj = await repo.createProject({
+      project_name: 'Reset Test Project',
+      project_code: 'RESET_PROJ',
+      description: null,
+      fixed_amount: 1000, // 10.00 BDT
+      is_active: true,
+    });
+    const dev = await repo.createDevice({
+      device_id: 'DEV-RESET-1',
+      device_name: 'Pixel',
+      token_hash: 'hash-keep',
+      receiving_account_id: null,
+      is_active: true,
+    });
+
+    await ingestIncomingTransaction(
+      repo,
+      {
+        eventId: 'EVT-STANDALONE-1',
+        provider: 'BKASH',
+        trxId: 'TRXSTAND1',
+        senderNumber: '01700001111',
+        receivedAmount: '10.00',
+        parsingConfidence: 0.99,
+      },
+      { actorType: 'ANDROID_DEVICE', actorId: dev.device_id }
+    );
+    await ingestSubmission(repo, {
+      submissionId: 'SUB-STANDALONE-1',
+      projectCode: proj.project_code,
+      name: 'Standalone Payer',
+      senderNumber: '01700001111',
+      provider: 'BKASH',
+      submittedTrxId: 'TRXSTAND1',
+      submittedAmount: '10.00',
+      formResponseRaw: {},
+    });
+
+    const summaryBefore = await getDashboardSummary(repo);
+    expect(summaryBefore.overview.verifiedTransactions).toBe(1);
+    expect(summaryBefore.financial.totalVerifiedMinor).toBe(1000);
+    expect(summaryBefore.financial.totalExpectedMinor).toBe(1000);
+
+    const resetStats = await repo.resetLedgerData();
+    expect(resetStats.submissionsDeleted).toBe(1);
+    expect(resetStats.incomingDeleted).toBe(1);
+
+    const summaryAfter = await getDashboardSummary(repo);
+    expect(summaryAfter.overview.totalSubmissions).toBe(0);
+    expect(summaryAfter.overview.totalIncomingTransactions).toBe(0);
+    expect(summaryAfter.financial.totalVerifiedMinor).toBe(0);
+
+    // Projects & devices are preserved
+    expect(await repo.getProjectByCode('RESET_PROJ')).not.toBeNull();
+    expect(await repo.findDeviceByDeviceId('DEV-RESET-1')).not.toBeNull();
+  });
 });
