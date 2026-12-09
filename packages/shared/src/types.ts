@@ -13,6 +13,8 @@ export interface Project {
   project_name: string;
   project_code: string;
   description: string | null;
+  fixed_amount?: number | null; // Optional fixed amount in minor units (e.g. poisha)
+  payment_instructions?: string | null; // Optional Send Money number / payment instructions
   is_active: boolean;
   created_at: string;
   updated_at: string;

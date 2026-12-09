@@ -291,10 +291,19 @@ export async function matchSubmission(
     candidate.received_amount === null ||
     (candidate.parsing_confidence !== null && candidate.parsing_confidence < MIN_AUTO_VERIFY_CONFIDENCE);
 
+  const project = await repo.getProjectById(submission.project_id);
+  const fixedProjectAmount =
+    project?.fixed_amount !== undefined && project?.fixed_amount !== null && project.fixed_amount > 0
+      ? project.fixed_amount
+      : null;
+
   const trxMatch = Boolean(candidate.trx_id && candidate.trx_id === submission.submitted_trx_id);
   const providerMatch = candidate.provider === submission.provider;
-  const amountMatch =
-    candidate.received_amount !== null && candidate.received_amount === submission.submitted_amount;
+  const amountMatch = fixedProjectAmount !== null
+    ? candidate.received_amount !== null &&
+      candidate.received_amount === fixedProjectAmount &&
+      (submission.submitted_amount === 0 || submission.submitted_amount === fixedProjectAmount)
+    : candidate.received_amount !== null && candidate.received_amount === submission.submitted_amount;
 
   // Sender validation: both present & equal; missing sender cannot auto-verify
   const senderMatch = Boolean(
@@ -343,6 +352,10 @@ export async function matchSubmission(
 
   // Case 03: Amount mismatch -> NEEDS_REVIEW
   if (!amountMatch) {
+    const mismatchReason =
+      fixedProjectAmount !== null
+        ? `Fixed project amount mismatch: expected ${fixedProjectAmount} minor units, submitted ${submission.submitted_amount}, received ${candidate.received_amount}`
+        : `Amount mismatch: submitted ${submission.submitted_amount} minor units vs received ${candidate.received_amount}`;
     return recordSubmissionOutcome({
       repo,
       submission,
@@ -354,7 +367,7 @@ export async function matchSubmission(
       providerMatch,
       receiverMatch,
       method: 'AUTO_MATCHER',
-      reason: `Amount mismatch: submitted ${submission.submitted_amount} minor units vs received ${candidate.received_amount}`,
+      reason: mismatchReason,
       verifiedAmount: 0,
     });
   }

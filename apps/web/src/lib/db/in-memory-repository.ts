@@ -64,14 +64,23 @@ export class InMemoryRepository implements DataRepository {
       throw new Error(`Duplicate project_code: ${input.project_code}`);
     }
     const ts = this.now();
-    const record: Project = { ...input, id: crypto.randomUUID(), created_at: ts, updated_at: ts };
+    const record: Project = {
+      ...input,
+      fixed_amount: input.fixed_amount ?? null,
+      payment_instructions: input.payment_instructions ?? null,
+      id: crypto.randomUUID(),
+      created_at: ts,
+      updated_at: ts,
+    };
     this.projects.set(record.id, record);
     return record;
   }
 
   async updateProject(
     id: string,
-    patch: Partial<Pick<Project, 'project_name' | 'description' | 'is_active'>>
+    patch: Partial<
+      Pick<Project, 'project_name' | 'description' | 'fixed_amount' | 'payment_instructions' | 'is_active'>
+    >
   ): Promise<Project | null> {
     const existing = this.projects.get(id);
     if (!existing) return null;

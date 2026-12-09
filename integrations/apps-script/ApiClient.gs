@@ -21,6 +21,7 @@ function getIntegrationConfig_() {
   var backendUrl = (props.getProperty('BACKEND_URL') || '').replace(/\/+$/, '');
   var webhookSecret = props.getProperty('WEBHOOK_SECRET') || '';
   var defaultProjectCode = props.getProperty('DEFAULT_PROJECT_CODE') || 'GENERAL_SERVICE';
+  var fixedAmount = (props.getProperty('FIXED_AMOUNT') || '').trim();
 
   if (!backendUrl || !webhookSecret) {
     throw new Error('Missing BACKEND_URL or WEBHOOK_SECRET in Script Properties');
@@ -30,6 +31,7 @@ function getIntegrationConfig_() {
     backendUrl: backendUrl,
     webhookSecret: webhookSecret,
     defaultProjectCode: defaultProjectCode,
+    fixedAmount: fixedAmount,
   };
 }
 

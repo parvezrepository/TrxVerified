@@ -62,7 +62,9 @@ export class SupabaseRepository implements DataRepository {
 
   async updateProject(
     id: string,
-    patch: Partial<Pick<Project, 'project_name' | 'description' | 'is_active'>>
+    patch: Partial<
+      Pick<Project, 'project_name' | 'description' | 'fixed_amount' | 'payment_instructions' | 'is_active'>
+    >
   ): Promise<Project | null> {
     const { data, error } = await this.db
       .from('projects')

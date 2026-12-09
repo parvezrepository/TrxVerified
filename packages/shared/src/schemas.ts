@@ -7,6 +7,7 @@ import {
 } from './enums';
 
 const amountInputSchema = z.union([z.string().min(1), z.number().nonnegative()]);
+const optionalAmountInputSchema = z.union([z.string(), z.number().nonnegative()]).optional().nullable();
 
 export const SubmissionCreateSchema = z.object({
   submissionId: z.string().trim().min(4).max(128),
@@ -74,6 +75,8 @@ export const ProjectCreateSchema = z.object({
     .max(64)
     .regex(/^[A-Z0-9_-]+$/i, 'Project code must be alphanumeric with _ or -'),
   description: z.string().trim().max(500).optional().nullable(),
+  fixedAmount: optionalAmountInputSchema,
+  paymentInstructions: z.string().trim().max(500).optional().nullable(),
   isActive: z.boolean().default(true),
 });
 

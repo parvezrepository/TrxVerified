@@ -362,4 +362,75 @@ describe('Phase 4 Centralized Matching Engine (Cases 01–10 & Order Totals)', (
     expect(current?.verified_amount).toBe(110000);
     expect(current?.due_amount).toBe(-10000);
   });
+
+  it('Fixed project amount: auto-verifies exact amount (even when form omits amount) and flags mismatches', async () => {
+    const tshirtProject = await repo.createProject({
+      project_name: 'T-Shirt Pre-Order',
+      project_code: 'TSHIRT_2026',
+      description: 'Pre-order',
+      fixed_amount: 50000, // 500.00 BDT
+      payment_instructions: 'bKash Send Money: 01700000000',
+      is_active: true,
+    });
+
+    // 1. User omits amount in Google Form ('0') and sends exact 500.00 BDT -> VERIFIED
+    await ingestIncomingTransaction(
+      repo,
+      {
+        eventId: 'EVT-TSHIRT-1',
+        provider: 'BKASH',
+        trxId: 'TRXTS1',
+        senderNumber: '01711112222',
+        receivedAmount: '500.00',
+        receivingAccountId: accountId,
+        parsingConfidence: 0.99,
+      },
+      { actorType: 'ANDROID_DEVICE', actorId: 'DEV-1' }
+    );
+    const okSub = await ingestSubmission(repo, {
+      submissionId: 'SUB-TSHIRT-1',
+      projectCode: 'TSHIRT_2026',
+      name: 'Arif',
+      senderNumber: '01711112222',
+      provider: 'bKash',
+      submittedTrxId: 'TRXTS1',
+      submittedAmount: '0',
+      formResponseRaw: {},
+    });
+    expect(okSub.submission.submitted_amount).toBe(50000);
+    expect(okSub.submission.verification_status).toBe(VerificationStatus.VERIFIED);
+    expect(okSub.matchEvaluation?.verificationRecord.verified_amount).toBe(50000);
+
+    // 2. User sends 300.00 BDT and also claims 300.00 BDT -> NEEDS_REVIEW (fixed amount mismatch)
+    await ingestIncomingTransaction(
+      repo,
+      {
+        eventId: 'EVT-TSHIRT-2',
+        provider: 'BKASH',
+        trxId: 'TRXTS2',
+        senderNumber: '01711113333',
+        receivedAmount: '300.00',
+        receivingAccountId: accountId,
+        parsingConfidence: 0.99,
+      },
+      { actorType: 'ANDROID_DEVICE', actorId: 'DEV-1' }
+    );
+    const badSub = await ingestSubmission(repo, {
+      submissionId: 'SUB-TSHIRT-2',
+      projectCode: 'TSHIRT_2026',
+      name: 'Babu',
+      senderNumber: '01711113333',
+      provider: 'bKash',
+      submittedTrxId: 'TRXTS2',
+      submittedAmount: '300.00',
+      formResponseRaw: {},
+    });
+    expect(badSub.submission.verification_status).toBe(VerificationStatus.NEEDS_REVIEW);
+    expect(badSub.matchEvaluation?.verificationRecord.amount_match).toBe(false);
+    expect(badSub.matchEvaluation?.verificationRecord.verified_amount).toBe(0);
+
+    // 3. Updating fixed_amount to null restores flexible amount matching
+    const updatedProject = await repo.updateProject(tshirtProject.id, { fixed_amount: null });
+    expect(updatedProject?.fixed_amount).toBeNull();
+  });
 });

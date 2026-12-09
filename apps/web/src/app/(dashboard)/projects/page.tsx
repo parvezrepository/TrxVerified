@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  formatMinorUnits,
   PaymentProvider,
   type Project,
   type ReceivingAccount,
   type ReceivingDevice,
 } from '@trxverified/shared';
 import { LedgerTable, type LedgerColumn } from '@/components/ui/LedgerTable';
+import { formatBdtLakh } from '@/lib/format-money';
 
 export default function ProjectsAndDevicesPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -16,6 +18,11 @@ export default function ProjectsAndDevicesPage() {
 
   const [projectName, setProjectName] = useState('');
   const [projectCode, setProjectCode] = useState('');
+  const [projectFixedAmount, setProjectFixedAmount] = useState('');
+  const [projectInstructions, setProjectInstructions] = useState('');
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const [editFixedAmount, setEditFixedAmount] = useState('');
+  const [editInstructions, setEditInstructions] = useState('');
   const [accProvider, setAccProvider] = useState<PaymentProvider>(PaymentProvider.BKASH);
   const [accAlias, setAccAlias] = useState('');
   const [accMasked, setAccMasked] = useState('');
@@ -48,7 +55,12 @@ export default function ProjectsAndDevicesPage() {
     const res = await fetch('/api/admin/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ projectName, projectCode }),
+      body: JSON.stringify({
+        projectName,
+        projectCode,
+        fixedAmount: projectFixedAmount.trim() || null,
+        paymentInstructions: projectInstructions.trim() || null,
+      }),
     });
     const json = await res.json();
     if (!res.ok || !json.success) {
@@ -57,7 +69,43 @@ export default function ProjectsAndDevicesPage() {
     }
     setProjectName('');
     setProjectCode('');
+    setProjectFixedAmount('');
+    setProjectInstructions('');
     setFeedback({ type: 'success', text: `Project ${json.data.project.project_code} created.` });
+    refreshAll();
+  }
+
+  function startEditProject(p: Project) {
+    setEditingProjectId(p.id);
+    setEditFixedAmount(
+      p.fixed_amount != null && p.fixed_amount > 0 ? formatMinorUnits(p.fixed_amount) : ''
+    );
+    setEditInstructions(p.payment_instructions ?? '');
+    setFeedback(null);
+  }
+
+  async function saveProjectAmount(e: FormEvent, projectId: string) {
+    e.preventDefault();
+    setFeedback(null);
+    const res = await fetch('/api/admin/projects', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: projectId,
+        fixedAmount: editFixedAmount.trim() || null,
+        paymentInstructions: editInstructions.trim() || null,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      setFeedback({ type: 'error', text: json.error?.message ?? 'Failed to update project amount' });
+      return;
+    }
+    setEditingProjectId(null);
+    setFeedback({
+      type: 'success',
+      text: `Updated payment rules for ${json.data.project.project_code}.`,
+    });
     refreshAll();
   }
 
@@ -197,13 +245,19 @@ export default function ProjectsAndDevicesPage() {
 
       {/* Projects */}
       <section className="trx-panel space-y-4 p-5">
-        <h2 className="text-base font-semibold tracking-tight">Projects</h2>
-        <form onSubmit={createProject} className="flex flex-wrap gap-2.5">
+        <div>
+          <h2 className="text-base font-semibold tracking-tight">Projects</h2>
+          <p className="text-xs text-[var(--text-muted)]">
+            Optionally set a Fixed Amount (BDT) and Send Money instructions so only exact-amount
+            payments are auto-confirmed as VERIFIED.
+          </p>
+        </div>
+        <form onSubmit={createProject} className="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
           <input
             required
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
-            placeholder="Project Name"
+            placeholder="Project Name (e.g. T-Shirt Pre-Order)"
             className="trx-input px-3 py-2 text-sm"
           />
           <input
@@ -213,17 +267,95 @@ export default function ProjectsAndDevicesPage() {
             placeholder="Code (e.g. TSHIRT_2026)"
             className="trx-input px-3 py-2 font-mono text-sm"
           />
+          <input
+            type="number"
+            min="1"
+            step="0.01"
+            value={projectFixedAmount}
+            onChange={(e) => setProjectFixedAmount(e.target.value)}
+            placeholder="Fixed Amount BDT (Optional)"
+            className="trx-input px-3 py-2 text-sm"
+          />
+          <input
+            value={projectInstructions}
+            onChange={(e) => setProjectInstructions(e.target.value)}
+            placeholder="Send Money No. (e.g. bKash: 017...)"
+            className="trx-input px-3 py-2 text-sm"
+          />
           <button type="submit" className="trx-cta px-4 py-2 text-xs">
             Add Project
           </button>
         </form>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {projects.map((p) => (
-            <div key={p.id} className="trx-panel-sub p-3.5 text-sm">
-              <div className="font-semibold">{p.project_name}</div>
-              <div className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
-                {p.project_code}
+            <div key={p.id} className="trx-panel-sub space-y-2 p-3.5 text-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="font-semibold">{p.project_name}</div>
+                  <div className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
+                    {p.project_code}
+                  </div>
+                </div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    p.fixed_amount != null && p.fixed_amount > 0
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-500/15 text-[var(--text-muted)]'
+                  }`}
+                >
+                  {p.fixed_amount != null && p.fixed_amount > 0
+                    ? `Fixed: ${formatBdtLakh(p.fixed_amount)}`
+                    : 'Flexible'}
+                </span>
               </div>
+
+              {p.payment_instructions && (
+                <div className="rounded-lg bg-[var(--surface-1)]/60 px-2.5 py-1.5 text-xs text-[var(--text-muted)]">
+                  {p.payment_instructions}
+                </div>
+              )}
+
+              {editingProjectId === p.id ? (
+                <form onSubmit={(e) => saveProjectAmount(e, p.id)} className="space-y-2 pt-1">
+                  <input
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    value={editFixedAmount}
+                    onChange={(e) => setEditFixedAmount(e.target.value)}
+                    placeholder="Fixed Amount BDT (blank = flexible)"
+                    className="trx-input w-full px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    value={editInstructions}
+                    onChange={(e) => setEditInstructions(e.target.value)}
+                    placeholder="Send Money Number / Instructions"
+                    className="trx-input w-full px-2.5 py-1.5 text-xs"
+                  />
+                  <div className="flex gap-2">
+                    <button type="submit" className="trx-cta px-3 py-1 text-xs">
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingProjectId(null)}
+                      className="trx-btn px-3 py-1 text-xs"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => startEditProject(p)}
+                  className="trx-btn px-2.5 py-1 text-[11px]"
+                >
+                  {p.fixed_amount != null && p.fixed_amount > 0
+                    ? 'Edit Fixed Amount'
+                    : 'Set Fixed Amount'}
+                </button>
+              )}
             </div>
           ))}
         </div>

@@ -100,6 +100,13 @@ export async function ingestSubmission(
   const initialStatus =
     normalizedTrx.length === 0 ? VerificationStatus.NEEDS_REVIEW : VerificationStatus.PENDING;
 
+  // When a project enforces a fixed amount and the Google Form omitted an amount field (0),
+  // default the claim amount to the project's configured fixed amount.
+  const effectiveSubmittedAmount =
+    amountMinor === 0 && project.fixed_amount != null && project.fixed_amount > 0
+      ? project.fixed_amount
+      : amountMinor;
+
   const { record, created } = await repo.upsertSubmission({
     submission_id: input.submissionId,
     order_id: orderId,
@@ -111,7 +118,7 @@ export async function ingestSubmission(
     sender_number: normalizePhoneNumber(input.senderNumber),
     provider,
     submitted_trx_id: normalizedTrx,
-    submitted_amount: amountMinor,
+    submitted_amount: effectiveSubmittedAmount,
     claimed_receiver_account: input.claimedReceiverAccount ?? null,
     purpose: input.purpose ?? null,
     screenshot_url: input.screenshotUrl || null,

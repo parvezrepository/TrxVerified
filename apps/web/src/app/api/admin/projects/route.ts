@@ -1,4 +1,4 @@
-import { AdminRole, ProjectCreateSchema } from '@trxverified/shared';
+import { AdminRole, parseAmountToMinorUnits, ProjectCreateSchema } from '@trxverified/shared';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedAdmin } from '@/lib/auth/supabase';
@@ -9,8 +9,24 @@ const ProjectPatchSchema = z.object({
   id: z.string().uuid(),
   projectName: z.string().trim().min(2).max(120).optional(),
   description: z.string().trim().max(500).nullable().optional(),
+  fixedAmount: z.union([z.string(), z.number().nonnegative()]).nullable().optional(),
+  paymentInstructions: z.string().trim().max(500).nullable().optional(),
   isActive: z.boolean().optional(),
 });
+
+function resolveFixedAmountMinor(
+  raw: string | number | null | undefined
+): { valid: true; value: number | null | undefined } | { valid: false } {
+  if (raw === undefined) return { valid: true, value: undefined };
+  if (raw === null) return { valid: true, value: null };
+  if (typeof raw === 'string' && raw.trim() === '') return { valid: true, value: null };
+
+  const minor = parseAmountToMinorUnits(raw);
+  if (minor === null || minor <= 0) {
+    return { valid: false };
+  }
+  return { valid: true, value: minor };
+}
 
 export async function GET() {
   const admin = await getAuthenticatedAdmin();
@@ -42,12 +58,23 @@ export async function POST(request: NextRequest) {
     return apiError('VALIDATION_ERROR', 'Invalid project payload', 400, parsed.error.flatten());
   }
 
+  const fixedAmountRes = resolveFixedAmountMinor(parsed.data.fixedAmount);
+  if (!fixedAmountRes.valid) {
+    return apiError(
+      'INVALID_AMOUNT',
+      'Fixed amount must be greater than 0 BDT, or leave blank for flexible amount',
+      400
+    );
+  }
+
   try {
     const repo = getAuthoritativeRepository();
     const project = await repo.createProject({
       project_name: parsed.data.projectName,
       project_code: parsed.data.projectCode.toUpperCase(),
       description: parsed.data.description ?? null,
+      fixed_amount: fixedAmountRes.value ?? null,
+      payment_instructions: parsed.data.paymentInstructions?.trim() || null,
       is_active: parsed.data.isActive,
     });
     return apiSuccess({ project }, 201);
@@ -73,11 +100,24 @@ export async function PATCH(request: NextRequest) {
     return apiError('VALIDATION_ERROR', 'Invalid project update payload', 400, parsed.error.flatten());
   }
 
+  const fixedAmountRes = resolveFixedAmountMinor(parsed.data.fixedAmount);
+  if (!fixedAmountRes.valid) {
+    return apiError(
+      'INVALID_AMOUNT',
+      'Fixed amount must be greater than 0 BDT, or leave blank to clear',
+      400
+    );
+  }
+
   try {
     const repo = getAuthoritativeRepository();
     const project = await repo.updateProject(parsed.data.id, {
       ...(parsed.data.projectName !== undefined ? { project_name: parsed.data.projectName } : {}),
       ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
+      ...(fixedAmountRes.value !== undefined ? { fixed_amount: fixedAmountRes.value } : {}),
+      ...(parsed.data.paymentInstructions !== undefined
+        ? { payment_instructions: parsed.data.paymentInstructions?.trim() || null }
+        : {}),
       ...(parsed.data.isActive !== undefined ? { is_active: parsed.data.isActive } : {}),
     });
     if (!project) return apiError('NOT_FOUND', 'Project not found', 404);

@@ -38,9 +38,10 @@ function pickField_(rowObj, candidates) {
   return '';
 }
 
-function buildSubmissionPayload_(ss, sheet, rowIndex, rowObj, submissionId, defaultProjectCode) {
+function buildSubmissionPayload_(ss, sheet, rowIndex, rowObj, submissionId, defaultProjectCode, fixedAmountFallback) {
   var timestampRaw = pickField_(rowObj, ['Timestamp', 'Form Submission Timestamp']);
   var submittedAt = timestampRaw ? new Date(timestampRaw).toISOString() : new Date().toISOString();
+  var pickedAmount = pickField_(rowObj, ['Submitted Amount', 'Payment Amount (BDT)', 'Amount']);
 
   return {
     submissionId: submissionId,
@@ -65,8 +66,7 @@ function buildSubmissionPayload_(ss, sheet, rowIndex, rowObj, submissionId, defa
         'Transaction ID',
         'TRX ID',
       ]) || null,
-    submittedAmount:
-      pickField_(rowObj, ['Submitted Amount', 'Payment Amount (BDT)', 'Amount']) || '0',
+    submittedAmount: pickedAmount || fixedAmountFallback || '0',
     claimedReceiverAccount: pickField_(rowObj, ['Receiving Account', 'Receiver Account']) || null,
     purpose:
       pickField_(rowObj, [
@@ -109,7 +109,15 @@ function onFormSubmit(e) {
     }
 
     var cfg = getIntegrationConfig_();
-    var payload = buildSubmissionPayload_(ss, sheet, rowIndex, rowObj, submissionId, cfg.defaultProjectCode);
+    var payload = buildSubmissionPayload_(
+      ss,
+      sheet,
+      rowIndex,
+      rowObj,
+      submissionId,
+      cfg.defaultProjectCode,
+      cfg.fixedAmount
+    );
 
     try {
       var res = postSubmissionToBackend_(payload);
@@ -158,7 +166,15 @@ function retryPendingSubmissions() {
           var submissionId = String(rowData.rowObj['Submission ID'] || '').trim() || generateImmutableSubmissionId_();
           sheet.getRange(rowIndex, headerMap['Submission ID']).setValue(submissionId);
 
-          var payload = buildSubmissionPayload_(ss, sheet, rowIndex, rowData.rowObj, submissionId, cfg.defaultProjectCode);
+          var payload = buildSubmissionPayload_(
+            ss,
+            sheet,
+            rowIndex,
+            rowData.rowObj,
+            submissionId,
+            cfg.defaultProjectCode,
+            cfg.fixedAmount
+          );
           var res = postSubmissionToBackend_(payload);
           if (res.ok) {
             var sub = res.body && res.body.data ? res.body.data.submission : null;

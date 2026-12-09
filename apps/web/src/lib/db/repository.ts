@@ -57,7 +57,12 @@ export interface DataRepository {
   getProjectById(id: string): Promise<Project | null>;
   listProjects(): Promise<Project[]>;
   createProject(input: Omit<Project, 'id' | 'created_at' | 'updated_at'>): Promise<Project>;
-  updateProject(id: string, patch: Partial<Pick<Project, 'project_name' | 'description' | 'is_active'>>): Promise<Project | null>;
+  updateProject(
+    id: string,
+    patch: Partial<
+      Pick<Project, 'project_name' | 'description' | 'fixed_amount' | 'payment_instructions' | 'is_active'>
+    >
+  ): Promise<Project | null>;
 
   // Receiving Accounts
   listReceivingAccounts(projectId?: string): Promise<ReceivingAccount[]>;
