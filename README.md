@@ -9,6 +9,7 @@
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL_%2B_RLS-3ECF8E?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com/)
 [![Android](https://img.shields.io/badge/Android-Kotlin_%7C_SDK_35-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com/)
 [![Google Sheets API](https://img.shields.io/badge/Google_Sheets_API-v4-34A853?style=flat-square&logo=googlesheets&logoColor=white)](https://developers.google.com/sheets/api)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)](LICENSE)
 
 > Live Deployment: [trx-verified.vercel.app](https://trx-verified.vercel.app) · [API Contracts](docs/API_CONTRACTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Database Schema](docs/DATABASE_SCHEMA.md) · [Deployment Guide](docs/DEPLOYMENT_GUIDE.md)
 
@@ -478,7 +479,7 @@ Contributions, bug reports, and pull requests are welcome:
 
 ## License
 
-No `LICENSE` file is currently committed at the repository root. Contact the repository owner before redistributing or using in commercial deployments.
+Distributed under the **MIT License**. See [LICENSE](LICENSE) for full terms.
 
 ---
 
