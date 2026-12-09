@@ -85,6 +85,13 @@ function buildSubmissionPayload_(ss, sheet, rowIndex, rowObj, submissionId, defa
   };
 }
 
+function formatSyncFailure_(res) {
+  var msg = res && res.body && res.body.error && res.body.error.message
+    ? res.body.error.message
+    : (res && res.rawBody ? String(res.rawBody).slice(0, 120) : '');
+  return 'FAILED: HTTP ' + res.statusCode + (msg ? ' (' + msg + ')' : '');
+}
+
 /**
  * Installable onFormSubmit trigger handler.
  * Configure via Triggers -> Add Trigger -> onFormSubmit -> From spreadsheet -> On form submit.
@@ -127,10 +134,12 @@ function onFormSubmit(e) {
         sheet.getRange(rowIndex, headerMap['Verification Status']).setValue(sub ? sub.verification_status : 'PENDING');
         sheet.getRange(rowIndex, headerMap['Last Sync Status']).setValue('SYNCED');
       } else {
+        Logger.log('onFormSubmit error for ' + submissionId + ' (project=' + payload.projectCode + '): HTTP ' + res.statusCode + ' ' + res.rawBody);
         sheet.getRange(rowIndex, headerMap['Verification Status']).setValue('PENDING');
-        sheet.getRange(rowIndex, headerMap['Last Sync Status']).setValue('FAILED: HTTP ' + res.statusCode);
+        sheet.getRange(rowIndex, headerMap['Last Sync Status']).setValue(formatSyncFailure_(res));
       }
     } catch (apiErr) {
+      Logger.log('onFormSubmit exception for ' + submissionId + ': ' + apiErr.message);
       sheet.getRange(rowIndex, headerMap['Verification Status']).setValue('PENDING');
       sheet.getRange(rowIndex, headerMap['Last Sync Status']).setValue('PENDING_SYNC: ' + apiErr.message);
     }
@@ -176,11 +185,20 @@ function retryPendingSubmissions() {
             cfg.defaultProjectCode,
             cfg.fixedAmount
           );
-          var res = postSubmissionToBackend_(payload);
-          if (res.ok) {
-            var sub = res.body && res.body.data ? res.body.data.submission : null;
-            sheet.getRange(rowIndex, headerMap['Verification Status']).setValue(sub ? sub.verification_status : 'PENDING');
-            sheet.getRange(rowIndex, headerMap['Last Sync Status']).setValue('SYNCED');
+          try {
+            var res = postSubmissionToBackend_(payload);
+            if (res.ok) {
+              var sub = res.body && res.body.data ? res.body.data.submission : null;
+              sheet.getRange(rowIndex, headerMap['Verification Status']).setValue(sub ? sub.verification_status : 'PENDING');
+              sheet.getRange(rowIndex, headerMap['Last Sync Status']).setValue('SYNCED');
+              Logger.log('Synced ' + submissionId + ' on ' + sheet.getName());
+            } else {
+              Logger.log('Retry failed for ' + submissionId + ' (project=' + payload.projectCode + '): HTTP ' + res.statusCode + ' ' + res.rawBody);
+              sheet.getRange(rowIndex, headerMap['Last Sync Status']).setValue(formatSyncFailure_(res));
+            }
+          } catch (retryErr) {
+            Logger.log('Retry exception for ' + submissionId + ': ' + retryErr.message);
+            sheet.getRange(rowIndex, headerMap['Last Sync Status']).setValue('PENDING_SYNC: ' + retryErr.message);
           }
         }
       }
