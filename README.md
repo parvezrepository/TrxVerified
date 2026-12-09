@@ -66,11 +66,13 @@ TRXVERIFIED replaces ad-hoc manual checking with a **five-pillar reconciliation 
 
 ## Key Features
 
-- **Multi-Project & Multi-Form Dynamic Routing:** Operate independent collection projects (`projects`) and masked receiving accounts (`receiving_accounts`) across multiple Google Forms and multiple Google Spreadsheets (`SheetsGatewayResolver` resolves dynamically per submission `google_sheet_id` and tab name).
+- **Multi-Project, Fixed Amount & Pre-Order Routing:** Operate independent collection projects (`projects`) and project-linked masked receiving accounts (`receiving_accounts`) across multiple Google Forms and multiple Google Spreadsheets (`SheetsGatewayResolver` resolves dynamically per submission `google_sheet_id` and tab name).
+  - Supports optional project-level **Fixed Amount** (`fixed_amount`), **Quantity × Fixed Amount** calculation (`quantity`, `unit_amount`), custom **Send Money instructions** (`payment_instructions`), and **Strict Account Routing** (`strict_receiver_match`) so under/over-paid or cross-account claims route to `NEEDS_REVIEW`.
+- **Public Pre-Order Form & PII-Redacted Status Checker (`/pay/[projectCode]`, `/status`):** Share project-specific hosted payment forms that reflect live admin `fixed_amount` / receiving number updates and sync to DB + Google Sheets, plus a public status checker (`/status`) where payers verify their claim state using a Submission ID or TRX ID without exposing PII.
 - **Deterministic Matching Engine (`AUTO_MATCHER`):**
   - Normalizes TRX IDs (strips whitespace and zero-width Unicode characters, uppercases), Bangladesh MSISDNs (`+8801...` / `17...` → `01XXXXXXXXX`), providers, and amounts via `@trxverified/shared`.
   - Routes exact verified matches to `VERIFIED`, unarrived proofs to `PENDING`, missing/mismatched fields or low parsing confidence (`< 0.70`) to `NEEDS_REVIEW`, and competing claims to `DUPLICATE`.
-  - Automatically aggregates multi-payment orders into `UNPAID`, `PARTIALLY_PAID`, `PAID`, or `OVERPAID`.
+  - Automatically aggregates multi-payment orders into `UNPAID`, `PARTIALLY_PAID`, `PAID`, or `OVERPAID`, and includes standalone verified submissions in financial totals (`Total Verified` & Google Sheet `Summary`).
 - **Android Notification & SMS Bridge (`apps/android`):**
   - Captures official wallet push notifications (`com.bKash.customerapp`, `com.konasl.nagad`, `com.dbbl.mfs.rocket`) **and** carrier SMS alerts via messaging apps (`Google Messages`, `Samsung Messages`, `AOSP MMS`, `Xiaomi/OnePlus/Oppo` messaging apps).
   - Unconditionally rejects OTP, PIN, password, and login security notifications (`SensitiveMessageGuard`).
@@ -78,9 +80,9 @@ TRXVERIFIED replaces ad-hoc manual checking with a **five-pillar reconciliation 
   - Exposes live Room `Flow` queue counters, `Test Server Health`, and encrypted credential storage (`EncryptedSharedPreferences` + AES-256-GCM).
 - **Admin Dashboard with Switchable Calm & Liquid Emerald UI (`apps/web`):**
   - **Calm Theme** (Light Paper & Carbon Dark) + **Liquid Emerald** glass theme persisted in `localStorage`.
-  - **Signature `LiquidLedger` Component:** Single horizontal financial summary strip backed by an interactive Canvas 2D dual-sine water surface reacting to pointer movement and CTA `splash()` events (DPR capped at 2, static frame under `prefers-reduced-motion`).
-  - **Manual Review Queue (`/review`):** Queue rail paired with a **Claim vs Proof** comparison panel highlighting field mismatches with amber washes, duplicate claimant alerts, unmatched incoming linking, amount overrides, audit notes, and resolution actions (`Approve & Verify`, `Mark Partial`, `Reject Claim`, `Re-run Match`, `Skip`).
-  - **Shared Data Primitives & Exports:** Reusable `LedgerTable` + `Toolbar` across `/submissions`, `/incoming`, `/orders`, `/projects`, `/reports`, and `/sync`, plus filtered CSV and Excel (`.xlsx`) downloads.
+  - **Signature `LiquidLedger` Component:** Single horizontal financial summary strip backed by an interactive Canvas 2D dual-sine water surface reacting to pointer movement and CTA `splash()` events (DPR capped at 2, static frame under `prefers-reduced-motion`). Includes an admin-only **Reset Totals** (`POST /api/admin/reset`) action to clear transactional data while preserving projects, devices, and audit logs.
+  - **Manual Review Queue (`/review`) & Fast Non-Blocking Sync:** Queue rail paired with a **Claim vs Proof** comparison panel highlighting field mismatches with amber washes, duplicate claimant alerts, unmatched incoming linking, amount overrides, audit notes, and resolution actions (`Approve & Verify`, `Mark Partial`, `Reject Claim`, `Re-run Match`, `Skip`), backed by Next.js `after()` deferred Sheets write-back and per-row Sheets re-sync (`/submissions`).
+  - **Full Admin CRUD & Operations:** Manage projects, project-linked receiving accounts, Android device tokens (`ROTATE_TOKEN`, `Delete`), and orders (`Edit`, `Cancel`, `Delete`) across `/orders` and `/projects`, plus shared `LedgerTable` + `Toolbar` and CSV / Excel (`.xlsx`) downloads.
 - **No External Chat/Email Alert Bloat:** Strictly zero Telegram bots, WhatsApp webhooks, or admin SMTP/Twilio email alerts — every review workflow stays inside the authenticated console.
 
 ---
@@ -101,7 +103,7 @@ TRXVERIFIED replaces ad-hoc manual checking with a **five-pillar reconciliation 
 
 | Layer | Technologies Used | Purpose |
 | :--- | :--- | :--- |
-| **Web Frontend** | Next.js `15.2` (App Router), React `19.0`, TypeScript `5.7` (strict), Tailwind CSS `v4`, Lucide React, `Plus Jakarta Sans` + `JetBrains Mono` | Admin Console (`/login`, `/`, `/submissions`, `/incoming`, `/review`, `/orders`, `/projects`, `/reports`, `/sync`) + Canvas 2D `LiquidLedger` |
+| **Web Frontend** | Next.js `15.2` (App Router), React `19.0`, TypeScript `5.7` (strict), Tailwind CSS `v4`, Lucide React, `Plus Jakarta Sans` + `JetBrains Mono` | Admin Console (`/login`, `/`, `/submissions`, `/incoming`, `/review`, `/orders`, `/projects`, `/reports`, `/sync`), Public Portal (`/pay/[projectCode]`, `/status`), & Canvas 2D `LiquidLedger` |
 | **Backend & API** | Next.js Route Handlers, Zod `3.24`, Node `crypto`, `xlsx` (`0.18.5`) | Input validation, HMAC/Bearer auth, Matching Engine, CSV/XLSX reports, Vercel Cron handler |
 | **Shared Domain Pkg** | `@trxverified/shared` (TypeScript workspace package) | Canonical enums, types, Zod schemas, TRX/phone/provider/minor-unit money normalizers |
 | **Database & Auth** | Supabase (PostgreSQL, `@supabase/ssr`, `@supabase/supabase-js`, Row Level Security) | Authoritative state, ACID updates, partial unique indexes, RBAC (`admin`, `reviewer`, `viewer`), audit logs |
@@ -276,7 +278,10 @@ All API responses return a uniform JSON envelope (`{ success, data, error, meta:
 | Method & Path | Authentication | Purpose |
 | :--- | :--- | :--- |
 | `GET /api/health` | Public (read-only status) | Health check reporting `supabaseConfigured`, `sheetsConfigured`, and `matchingWindowHours` |
-| `POST /api/submissions` | Apps Script HMAC (`X-Apps-Script-Timestamp` + `X-Apps-Script-Signature`) | Idempotent ingestion of Google Form claims (`submissionId`) + auto-match & sheet sync |
+| `GET /api/public/projects/:code` | Public (read-only project config) | Fetch active project fixed amount, instructions, and receiving accounts for `/pay/[projectCode]` |
+| `POST /api/public/submissions` | Public (hosted `/pay` form) | Submit built-in pre-order payment claims (`quantity × fixed_amount` + auto-match & sheet sync) |
+| `GET /api/public/status` | Public (PII-redacted lookup) | Query sanitized payment verification status by `submissionId` or `trxId` (`/status`) |
+| `POST /api/submissions` | Apps Script HMAC (`X-Apps-Script-Timestamp` + `X-Apps-Script-Signature`) | Idempotent ingestion of Google Form claims (`submissionId`) + auto-match & deferred sheet sync |
 | `POST /api/incoming-transactions` | Android Device Bearer Token + `X-Device-Id` | Idempotent ingestion of push/SMS payment alerts + pending submission sweep |
 | `GET /api/submissions` | Supabase Admin Session | Paginated search & filter (`q`, `provider`, `projectId`, `status`, `from`, `to`, `page`, `limit`) |
 | `GET /api/incoming-transactions` | Supabase Admin Session | Paginated incoming event search & match-status filtering |
@@ -284,13 +289,14 @@ All API responses return a uniform JSON envelope (`{ success, data, error, meta:
 | `GET /api/dashboard/summary` | Supabase Admin Session | Authoritative KPI counts, minor-unit financial totals, and sync health counts |
 | `POST /api/matching/run` | Supabase Admin Session (`admin` / `reviewer`) | Manual trigger for `SINGLE` re-match or `SWEEP_PENDING` batch sweep |
 | `POST /api/admin/verifications/:id/resolve` | Supabase Admin Session (`admin` / `reviewer`) | Manual resolution (`CONFIRM`, `REJECT`, `MARK_NEEDS_REVIEW`, `RESOLVE_DUPLICATE`, `RERUN_MATCH`) with mandatory audit reason |
-| `GET / POST / PATCH /api/admin/projects` | Supabase Admin Session (`admin` / `reviewer`) | Manage independent payment collection projects (`project_code`) |
-| `GET / POST / PATCH /api/admin/receiving-accounts` | Supabase Admin Session (`admin` / `reviewer`) | Manage masked wallet/bank accounts (never stores PINs or credentials) |
-| `GET / POST / PATCH /api/admin/devices` | Supabase Admin Session (`admin` only for mutations) | Register Android receiver devices (returns plaintext token once; stores SHA-256 hash) |
-| `GET / POST / PATCH /api/admin/orders` | Supabase Admin Session (`admin` / `reviewer`) | Create and inspect multi-payment orders |
+| `GET / POST / PATCH / DELETE /api/admin/projects` | Supabase Admin Session (`admin` / `reviewer`) | Manage collection projects (`fixed_amount`, `payment_instructions`, `strict_receiver_match`, Sheet binding, active state) |
+| `GET / POST / PATCH / DELETE /api/admin/receiving-accounts` | Supabase Admin Session (`admin` / `reviewer`) | Manage masked wallet/bank accounts with optional `project_id` binding (never stores PINs or credentials) |
+| `GET / POST / PATCH / DELETE /api/admin/devices` | Supabase Admin Session (`admin` only for mutations) | Register, deactivate, rotate tokens (`ROTATE_TOKEN`), or delete Android receiver devices (SHA-256 token hash) |
+| `GET / POST / PATCH / DELETE /api/admin/orders` | Supabase Admin Session (`admin` / `reviewer`) | Create, edit, cancel (`CANCELLED`), delete, and inspect multi-payment orders |
+| `POST /api/admin/reset` | Supabase Admin Session (`admin` only) | Reset transactional totals & records (`confirmText: "RESET"`) while keeping projects, accounts, devices, and audit logs |
 | `POST /api/admin/statement-import` | Supabase Admin Session (`admin` / `reviewer`) | Fallback CSV bank/MFS statement ingestion |
 | `GET /api/admin/reports/export` | Supabase Admin Session | Export filtered reconciliation reports (`?format=csv` or `?format=xlsx`) |
-| `GET /api/sync/status` & `POST /api/sync/retry` | Supabase Admin Session | Inspect Google Sheets sync jobs & DB-vs-Sheet mismatches; retry failed jobs |
+| `GET /api/sync/status`, `POST /api/sync/retry`, & `POST /api/sync/submission` | Supabase Admin Session | Inspect Google Sheets sync jobs & DB-vs-Sheet mismatches; retry batch or single-submission sync |
 | `GET /api/cron/sync-retry` | `Authorization: Bearer <CRON_SECRET>` | Automated daily Vercel Cron (`0 0 * * *`) running pending match sweep + sync retries |
 
 ---
@@ -315,7 +321,9 @@ Apply the migrations in order inside Supabase SQL Editor (or via Supabase CLI) a
 1. [0001_init_enums_and_core_tables.sql](supabase/migrations/0001_init_enums_and_core_tables.sql)
 2. [0002_indexes_constraints_triggers.sql](supabase/migrations/0002_indexes_constraints_triggers.sql)
 3. [0003_rls_policies.sql](supabase/migrations/0003_rls_policies.sql)
-4. Insert your Supabase Auth operator account into `admin_users` with `role = 'admin'` and `is_active = TRUE`.
+4. [0004_project_fixed_amount.sql](supabase/migrations/0004_project_fixed_amount.sql)
+5. [0005_preorder_and_account_routing.sql](supabase/migrations/0005_preorder_and_account_routing.sql)
+6. Insert your Supabase Auth operator account into `admin_users` with `role = 'admin'` and `is_active = TRUE`.
 
 ### 3. Configure Environment & Run Web Console Locally
 Copy [apps/web/.env.production.example](apps/web/.env.production.example) to `apps/web/.env.local` (or `apps/web/.env`), populate your credentials, and start the dev server:
@@ -363,6 +371,7 @@ Template reference from [apps/web/.env.production.example](apps/web/.env.product
 - `BACKEND_URL` — Deployed base URL (e.g. `https://trx-verified.vercel.app`)
 - `WEBHOOK_SECRET` — Matches `APPS_SCRIPT_WEBHOOK_SECRET`
 - `DEFAULT_PROJECT_CODE` — Fallback code when form omits a project (defaults to `GENERAL_SERVICE`)
+- `FIXED_AMOUNT` — Optional unit price in BDT (`Quantity × FIXED_AMOUNT`) when using fixed-amount pre-order forms without an Amount field
 
 ---
 
@@ -390,7 +399,9 @@ Trxid Verifier/
 │       ├── src/
 │       │   ├── app/(auth)/login/    # Admin Console Sign In (split layout, Calm/Liquid switchable)
 │       │   ├── app/(dashboard)/     # Overview, Submissions, Incoming, Review, Orders, Projects, Reports, Sync
-│       │   ├── app/api/             # 16 Route Handlers (webhooks, matching, admin CRUD, reports, cron)
+│       │   ├── app/pay/[projectCode]/ # Public project-specific pre-order payment form
+│       │   ├── app/status/          # Public PII-redacted payment status checker
+│       │   ├── app/api/             # 21 Route Handlers (webhooks, public portal, matching, admin CRUD/reset, reports, cron)
 │       │   ├── components/          # DashboardShell, StatusBadge, and ui/ primitives (LiquidLedger, LedgerTable, Toolbar)
 │       │   └── lib/                 # Auth guards, Supabase/InMemory repos, Matching Engine, Sheets sync, mock fallback
 │       └── tests/                   # Unit, Integration, SSR UI, E2E (20 cases), & HTTP Smoke suites
@@ -398,7 +409,7 @@ Trxid Verifier/
 ├── integrations/apps-script/        # Google Apps Script triggers, SheetManager & signed HTTPS client
 ├── packages/shared/                 # @trxverified/shared (enums, Zod schemas, normalizers, minor-unit money helpers)
 └── supabase/
-    ├── migrations/                  # 0001_init, 0002_indexes_triggers, 0003_rls_policies
+    ├── migrations/                  # 0001_init .. 0005_preorder_and_account_routing
     └── seed.sql                     # Development seed projects & masked receiving account
 ```
 
@@ -415,7 +426,7 @@ npm run typecheck
 # ESLint check
 npm run lint
 
-# Unit + integration + SSR dashboard component tests (6 shared + 49 web)
+# Unit + integration + SSR dashboard component tests (6 shared + 56 web)
 npm run test
 
 # Full end-to-end reconciliation flow tests (20 tests)
