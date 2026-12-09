@@ -19,6 +19,7 @@ export interface SubmissionQueryFilter {
   provider?: PaymentProvider;
   projectId?: string;
   status?: VerificationStatus;
+  statuses?: VerificationStatus[];
   from?: string;
   to?: string;
   page?: number;
@@ -171,4 +172,9 @@ export interface DataRepository {
     id: string,
     patch: Partial<Pick<SyncJob, 'sync_status' | 'retry_count' | 'last_error' | 'next_retry_at'>>
   ): Promise<SyncJob | null>;
+
+  // Lightweight aggregate status projections (optional fast-path for dashboard summary)
+  listSubmissionStatuses?(projectId?: string): Promise<VerificationStatus[]>;
+  listIncomingStatuses?(): Promise<VerificationStatus[]>;
+  listSyncStatuses?(): Promise<SyncStatus[]>;
 }

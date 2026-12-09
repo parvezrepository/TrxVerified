@@ -38,7 +38,8 @@ export interface IngestSubmissionResult {
 export async function ingestSubmission(
   repo: DataRepository,
   rawPayload: unknown,
-  sheetsGateway?: SheetsTarget
+  sheetsGateway?: SheetsTarget,
+  scheduleBackgroundSync?: (task: () => Promise<void>) => Promise<void> | void
 ): Promise<IngestSubmissionResult> {
   const parsed = SubmissionCreateSchema.safeParse(rawPayload);
   if (!parsed.success) {
@@ -154,11 +155,18 @@ export async function ingestSubmission(
 
     const evaluation = await matchSubmission(repo, record.id);
     if (sheetsGateway !== undefined) {
-      await executeSyncJob(repo, sheetsGateway, {
-        sourceType: 'SUBMISSION',
-        sourceId: record.id,
-        operation: 'SYNC_SUBMISSION',
-      });
+      const runSync = async () => {
+        await executeSyncJob(repo, sheetsGateway, {
+          sourceType: 'SUBMISSION',
+          sourceId: record.id,
+          operation: 'SYNC_SUBMISSION',
+        });
+      };
+      if (scheduleBackgroundSync) {
+        await scheduleBackgroundSync(runSync);
+      } else {
+        await runSync();
+      }
     }
     const refreshed = (await repo.getSubmissionById(record.id)) ?? evaluation?.submission ?? record;
     return {

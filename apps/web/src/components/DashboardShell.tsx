@@ -26,6 +26,7 @@ import {
   ThemeModeProvider,
   useThemeMode,
 } from '@/components/ui/ThemeContext';
+import { fetchDashboardSummaryCached } from '@/lib/client/summary-cache';
 
 interface NavItem {
   href: string;
@@ -75,8 +76,7 @@ function DashboardShellInner({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/dashboard/summary')
-      .then((r) => r.json())
+    fetchDashboardSummaryCached()
       .then((j) => {
         if (active && j.success && j.data?.overview) {
           const ov = j.data.overview;

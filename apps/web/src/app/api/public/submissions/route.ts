@@ -7,6 +7,7 @@ import {
 import type { NextRequest } from 'next/server';
 import { getAuthoritativeRepository } from '@/lib/db';
 import { hasSupabaseConfig } from '@/lib/env';
+import { scheduleAfterOrAwait } from '@/lib/http/after-task';
 import { checkRateLimit, getClientIp } from '@/lib/http/rate-limit';
 import { apiError, apiSuccess } from '@/lib/http/response';
 import { ingestSubmission, ServiceError } from '@/lib/services/submission-service';
@@ -92,7 +93,8 @@ export async function POST(request: NextRequest) {
           notes: input.notes ?? '',
         },
       },
-      createConfiguredSheetsResolver()
+      createConfiguredSheetsResolver(),
+      scheduleAfterOrAwait
     );
 
     return apiSuccess(

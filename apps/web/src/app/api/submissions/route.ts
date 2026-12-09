@@ -1,5 +1,6 @@
-import { PaginationFilterSchema } from '@trxverified/shared';
+import { PaginationFilterSchema, VerificationStatus } from '@trxverified/shared';
 import type { NextRequest } from 'next/server';
+import { z } from 'zod';
 import { getAuthenticatedAdmin } from '@/lib/auth/supabase';
 import { verifyAppsScriptHmac } from '@/lib/auth/hmac';
 import { getAuthoritativeRepository } from '@/lib/db';
@@ -58,14 +59,30 @@ export async function GET(request: NextRequest) {
   }
 
   const url = new URL(request.url);
-  const parsedQuery = PaginationFilterSchema.safeParse(Object.fromEntries(url.searchParams));
+  const rawParams = Object.fromEntries(url.searchParams);
+  const parsedQuery = PaginationFilterSchema.safeParse(rawParams);
   if (!parsedQuery.success) {
     return apiError('VALIDATION_ERROR', 'Invalid query parameters', 400, parsedQuery.error.flatten());
   }
 
+  let statuses: VerificationStatus[] | undefined;
+  const rawStatuses = url.searchParams.get('statuses');
+  if (rawStatuses) {
+    const parsedStatuses = z
+      .array(z.nativeEnum(VerificationStatus))
+      .safeParse(rawStatuses.split(',').map((s) => s.trim()).filter(Boolean));
+    if (!parsedStatuses.success) {
+      return apiError('VALIDATION_ERROR', 'Invalid statuses parameter', 400);
+    }
+    statuses = parsedStatuses.data;
+  }
+
   try {
     const repo = getAuthoritativeRepository();
-    const result = await querySubmissions(repo, parsedQuery.data);
+    const result = await querySubmissions(repo, {
+      ...parsedQuery.data,
+      ...(statuses ? { statuses } : {}),
+    });
     return apiSuccess(result, 200);
   } catch (err) {
     console.error('[GET /api/submissions] Unexpected error:', err);

@@ -17,6 +17,7 @@ export async function middleware(request: NextRequest) {
 
   if (
     PUBLIC_PATHS.some((p) => pathname.startsWith(p)) ||
+    pathname.startsWith('/api/') ||
     pathname.startsWith('/_next') ||
     pathname === '/favicon.ico'
   ) {

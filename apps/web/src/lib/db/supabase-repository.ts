@@ -377,7 +377,11 @@ export class SupabaseRepository implements DataRepository {
 
     if (filter.projectId) query = query.eq('project_id', filter.projectId);
     if (filter.provider) query = query.eq('provider', filter.provider);
-    if (filter.status) query = query.eq('verification_status', filter.status);
+    if (filter.statuses && filter.statuses.length > 0) {
+      query = query.in('verification_status', filter.statuses);
+    } else if (filter.status) {
+      query = query.eq('verification_status', filter.status);
+    }
     if (filter.from) query = query.gte('submitted_at', filter.from);
     if (filter.to) query = query.lte('submitted_at', filter.to);
     if (filter.q) {
@@ -710,5 +714,25 @@ export class SupabaseRepository implements DataRepository {
       .maybeSingle();
     if (error) throw error;
     return data;
+  }
+
+  async listSubmissionStatuses(projectId?: string): Promise<VerificationStatus[]> {
+    let query = this.db.from('payment_submissions').select('verification_status');
+    if (projectId) query = query.eq('project_id', projectId);
+    const { data, error } = await query;
+    if (error) throw error;
+    return (data ?? []).map((r) => r.verification_status as VerificationStatus);
+  }
+
+  async listIncomingStatuses(): Promise<VerificationStatus[]> {
+    const { data, error } = await this.db.from('incoming_transactions').select('match_status');
+    if (error) throw error;
+    return (data ?? []).map((r) => r.match_status as VerificationStatus);
+  }
+
+  async listSyncStatuses(): Promise<SyncStatus[]> {
+    const { data, error } = await this.db.from('sync_jobs').select('sync_status');
+    if (error) throw error;
+    return (data ?? []).map((r) => r.sync_status as SyncStatus);
   }
 }

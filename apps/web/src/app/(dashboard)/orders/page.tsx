@@ -30,10 +30,12 @@ export default function OrdersPage() {
     if (oRes.success) setOrders(oRes.data.items);
     if (pRes.success) {
       setProjects(pRes.data.items);
-      if (!projectId && pRes.data.items.length > 0) setProjectId(pRes.data.items[0].id);
+      if (pRes.data.items.length > 0) {
+        setProjectId((curr) => curr || pRes.data.items[0].id);
+      }
     }
     setLoading(false);
-  }, [projectId]);
+  }, []);
 
   useEffect(() => {
     loadOrders();

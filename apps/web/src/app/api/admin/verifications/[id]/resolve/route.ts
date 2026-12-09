@@ -2,6 +2,7 @@ import { AdminRole } from '@trxverified/shared';
 import type { NextRequest } from 'next/server';
 import { getAuthenticatedAdmin } from '@/lib/auth/supabase';
 import { getAuthoritativeRepository } from '@/lib/db';
+import { scheduleAfterOrAwait } from '@/lib/http/after-task';
 import { apiError, apiSuccess } from '@/lib/http/response';
 import { resolveVerificationCase } from '@/lib/services/manual-review-service';
 import { ServiceError } from '@/lib/services/submission-service';
@@ -31,7 +32,8 @@ export async function POST(
       id,
       body,
       { userId: admin.userId, email: admin.email },
-      createConfiguredSheetsResolver()
+      createConfiguredSheetsResolver(),
+      scheduleAfterOrAwait
     );
     return apiSuccess(result, 200);
   } catch (err) {

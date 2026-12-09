@@ -37,6 +37,11 @@ function escapeTabName(tabName: string): string {
  */
 export class GoogleSheetsGateway implements SheetsGateway {
   private readonly sheets: sheets_v4.Sheets;
+  private knownTabs: Set<string> | null = null;
+  private readonly headerCache = new Map<
+    string,
+    { map: Map<string, number>; expiresAt: number }
+  >();
 
   constructor(
     private readonly spreadsheetId: string,
@@ -60,19 +65,44 @@ export class GoogleSheetsGateway implements SheetsGateway {
   }
 
   async ensureHeaders(tabName: string, requiredHeaders: string[]): Promise<Map<string, number>> {
-    const meta = await this.sheets.spreadsheets.get({ spreadsheetId: this.spreadsheetId });
-    const exists = meta.data.sheets?.some((s) => s.properties?.title === tabName);
-    if (!exists) {
+    const now = Date.now();
+    const cached = this.headerCache.get(tabName);
+    if (
+      cached &&
+      cached.expiresAt > now &&
+      requiredHeaders.every((req) => cached.map.has(req))
+    ) {
+      return new Map(cached.map);
+    }
+
+    if (!this.knownTabs) {
+      const meta = await this.sheets.spreadsheets.get({
+        spreadsheetId: this.spreadsheetId,
+        fields: 'sheets.properties.title',
+      });
+      this.knownTabs = new Set(
+        (meta.data.sheets ?? [])
+          .map((s) => s.properties?.title)
+          .filter((t): t is string => Boolean(t))
+      );
+    }
+
+    if (!this.knownTabs.has(tabName)) {
       await this.sheets.spreadsheets.batchUpdate({
         spreadsheetId: this.spreadsheetId,
         requestBody: {
           requests: [{ addSheet: { properties: { title: tabName } } }],
         },
       });
+      this.knownTabs.add(tabName);
     }
 
-    const rows = await this.readRows(tabName);
-    const headerRow = rows[0] ?? [];
+    // Read only row 1 (header row) rather than the entire sheet
+    const headerRes = await this.sheets.spreadsheets.values.get({
+      spreadsheetId: this.spreadsheetId,
+      range: `${escapeTabName(tabName)}!1:1`,
+    });
+    const headerRow = (headerRes.data.values?.[0] ?? []).map((c) => String(c ?? ''));
     const headerMap = new Map<string, number>();
     let maxCol = 0;
 
@@ -96,6 +126,11 @@ export class GoogleSheetsGateway implements SheetsGateway {
     if (updates.length > 0) {
       await this.batchUpdateCells(tabName, updates);
     }
+
+    this.headerCache.set(tabName, {
+      map: new Map(headerMap),
+      expiresAt: now + 5 * 60_000,
+    });
 
     return headerMap;
   }

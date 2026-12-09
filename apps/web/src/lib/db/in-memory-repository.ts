@@ -314,7 +314,12 @@ export class InMemoryRepository implements DataRepository {
 
     if (filter.projectId) items = items.filter((s) => s.project_id === filter.projectId);
     if (filter.provider) items = items.filter((s) => s.provider === filter.provider);
-    if (filter.status) items = items.filter((s) => s.verification_status === filter.status);
+    if (filter.statuses && filter.statuses.length > 0) {
+      const allowed = new Set(filter.statuses);
+      items = items.filter((s) => allowed.has(s.verification_status));
+    } else if (filter.status) {
+      items = items.filter((s) => s.verification_status === filter.status);
+    }
     if (filter.from) items = items.filter((s) => s.submitted_at >= filter.from!);
     if (filter.to) items = items.filter((s) => s.submitted_at <= filter.to!);
     if (filter.q) {

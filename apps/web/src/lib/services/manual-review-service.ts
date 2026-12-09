@@ -27,7 +27,8 @@ export async function resolveVerificationCase(
   idParam: string,
   rawBody: unknown,
   actor: { userId: string; email: string },
-  sheetsGateway?: SheetsTarget
+  sheetsGateway?: SheetsTarget,
+  scheduleBackgroundSync?: (task: () => Promise<void>) => Promise<void> | void
 ): Promise<ResolveVerificationResult> {
   const parsed = ResolveVerificationSchema.safeParse(rawBody);
   if (!parsed.success) {
@@ -74,11 +75,18 @@ export async function resolveVerificationCase(
       })
     );
     if (sheetsGateway !== undefined) {
-      await executeSyncJob(repo, sheetsGateway, {
-        sourceType: 'SUBMISSION',
-        sourceId: submission.id,
-        operation: 'SYNC_SUBMISSION',
-      });
+      const runSync = async () => {
+        await executeSyncJob(repo, sheetsGateway, {
+          sourceType: 'SUBMISSION',
+          sourceId: submission.id,
+          operation: 'SYNC_SUBMISSION',
+        });
+      };
+      if (scheduleBackgroundSync) {
+        await scheduleBackgroundSync(runSync);
+      } else {
+        await runSync();
+      }
     }
     return {
       verificationRecord: evalRes.verificationRecord,
@@ -137,57 +145,70 @@ export async function resolveVerificationCase(
     verifiedAmountMinor = 0;
   }
 
-  await repo.updateSubmissionStatus(submission.id, nextStatus);
+  const nowIso = new Date().toISOString();
+  const statusUpdates: Array<Promise<unknown>> = [
+    repo.updateSubmissionStatus(submission.id, nextStatus),
+  ];
   if (linkedIncomingId) {
     if (nextStatus === VerificationStatus.VERIFIED) {
-      await repo.updateIncomingMatchStatus(linkedIncomingId, VerificationStatus.VERIFIED);
+      statusUpdates.push(repo.updateIncomingMatchStatus(linkedIncomingId, VerificationStatus.VERIFIED));
     } else {
       const verifiedForOther = await repo.findVerifiedRecordByIncomingId(linkedIncomingId);
       if (!verifiedForOther || verifiedForOther.submission_id === submission.id) {
-        await repo.updateIncomingMatchStatus(linkedIncomingId, VerificationStatus.NEEDS_REVIEW);
+        statusUpdates.push(
+          repo.updateIncomingMatchStatus(linkedIncomingId, VerificationStatus.NEEDS_REVIEW)
+        );
       }
     }
   }
+  await Promise.all(statusUpdates);
 
-  const nowIso = new Date().toISOString();
-  const verificationRecord = await repo.createVerificationRecord({
-    submission_id: submission.id,
-    incoming_transaction_id: linkedIncomingId,
-    match_status: nextStatus,
-    trx_match: existingRecord?.trx_match ?? Boolean(linkedIncomingId),
-    sender_match: existingRecord?.sender_match ?? false,
-    amount_match: existingRecord?.amount_match ?? verifiedAmountMinor === submission.submitted_amount,
-    provider_match: existingRecord?.provider_match ?? true,
-    receiver_match: existingRecord?.receiver_match ?? true,
-    verification_method: `ADMIN_${input.action}`,
-    verification_reason: input.reason,
-    verified_amount: verifiedAmountMinor,
-    verified_at: nextStatus === VerificationStatus.VERIFIED ? nowIso : null,
-  });
-
-  await repo.appendAuditLog(
-    buildAuditLogRecord({
-      entityType: 'payment_submission',
-      entityId: submission.id,
-      previousStatus: prevStatus,
-      newStatus: nextStatus,
-      action: `MANUAL_${input.action}`,
-      actorType: 'ADMIN',
-      actorId: actor.email,
-      reason: input.reason,
-    })
-  );
+  const [verificationRecord] = await Promise.all([
+    repo.createVerificationRecord({
+      submission_id: submission.id,
+      incoming_transaction_id: linkedIncomingId,
+      match_status: nextStatus,
+      trx_match: existingRecord?.trx_match ?? Boolean(linkedIncomingId),
+      sender_match: existingRecord?.sender_match ?? false,
+      amount_match: existingRecord?.amount_match ?? verifiedAmountMinor === submission.submitted_amount,
+      provider_match: existingRecord?.provider_match ?? true,
+      receiver_match: existingRecord?.receiver_match ?? true,
+      verification_method: `ADMIN_${input.action}`,
+      verification_reason: input.reason,
+      verified_amount: verifiedAmountMinor,
+      verified_at: nextStatus === VerificationStatus.VERIFIED ? nowIso : null,
+    }),
+    repo.appendAuditLog(
+      buildAuditLogRecord({
+        entityType: 'payment_submission',
+        entityId: submission.id,
+        previousStatus: prevStatus,
+        newStatus: nextStatus,
+        action: `MANUAL_${input.action}`,
+        actorType: 'ADMIN',
+        actorId: actor.email,
+        reason: input.reason,
+      })
+    ),
+  ]);
 
   if (submission.order_id) {
     await recalculateOrderTotals(repo, submission.order_id, actor.email);
   }
 
   if (sheetsGateway !== undefined) {
-    await executeSyncJob(repo, sheetsGateway, {
-      sourceType: 'SUBMISSION',
-      sourceId: submission.id,
-      operation: 'SYNC_SUBMISSION',
-    });
+    const runSync = async () => {
+      await executeSyncJob(repo, sheetsGateway, {
+        sourceType: 'SUBMISSION',
+        sourceId: submission.id,
+        operation: 'SYNC_SUBMISSION',
+      });
+    };
+    if (scheduleBackgroundSync) {
+      await scheduleBackgroundSync(runSync);
+    } else {
+      await runSync();
+    }
   }
 
   return {

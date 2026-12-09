@@ -11,6 +11,7 @@ import {
   type LiquidLedgerHandle,
 } from '@/components/ui/LiquidLedger';
 import { useThemeMode } from '@/components/ui/ThemeContext';
+import { fetchDashboardSummaryCached } from '@/lib/client/summary-cache';
 import { formatBdtLakh } from '@/lib/format-money';
 import type { AttentionPreviewItem } from '@/lib/mock-data';
 import type { DashboardSummaryData } from '@/lib/services/dashboard-service';
@@ -27,7 +28,7 @@ export default function DashboardOverviewPage() {
     let active = true;
 
     Promise.all([
-      fetch('/api/dashboard/summary').then((res) => res.json()),
+      fetchDashboardSummaryCached(),
       fetch('/api/submissions?limit=5').then((res) => res.json()).catch(() => null),
     ])
       .then(([sumJson, subJson]) => {

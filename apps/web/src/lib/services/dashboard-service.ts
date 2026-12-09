@@ -39,15 +39,21 @@ export async function getDashboardSummary(
   repo: DataRepository,
   projectId?: string
 ): Promise<DashboardSummaryData> {
-  const [allSubs, allIncoming, orders, syncJobs] = await Promise.all([
-    fetchAllSubmissions(repo, projectId),
-    fetchAllIncomingTransactions(repo),
+  const [subStatuses, incStatuses, orders, syncStatuses] = await Promise.all([
+    repo.listSubmissionStatuses
+      ? repo.listSubmissionStatuses(projectId)
+      : fetchAllSubmissions(repo, projectId).then((list) => list.map((s) => s.verification_status)),
+    repo.listIncomingStatuses
+      ? repo.listIncomingStatuses()
+      : fetchAllIncomingTransactions(repo).then((list) => list.map((i) => i.match_status)),
     repo.listOrders(projectId),
-    repo.listSyncJobs(),
+    repo.listSyncStatuses
+      ? repo.listSyncStatuses()
+      : repo.listSyncJobs().then((list) => list.map((j) => j.sync_status)),
   ]);
 
   const countSub = (status: VerificationStatus) =>
-    allSubs.filter((s) => s.verification_status === status).length;
+    subStatuses.filter((s) => s === status).length;
 
   const activeOrders = orders.filter((o) => o.payment_status !== OrderPaymentStatus.CANCELLED);
   const totalExpectedMinor = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
@@ -63,15 +69,15 @@ export async function getDashboardSummary(
   return {
     overview: {
       totalOrders: orders.length,
-      totalSubmissions: allSubs.length,
-      totalIncomingTransactions: allIncoming.length,
+      totalSubmissions: subStatuses.length,
+      totalIncomingTransactions: incStatuses.length,
       verifiedTransactions: countSub(VerificationStatus.VERIFIED),
       pendingTransactions: countSub(VerificationStatus.PENDING),
       needsReviewTransactions: countSub(VerificationStatus.NEEDS_REVIEW),
       duplicateTransactions: countSub(VerificationStatus.DUPLICATE),
       rejectedTransactions: countSub(VerificationStatus.REJECTED),
-      unmatchedIncomingTransactions: allIncoming.filter(
-        (i) => i.match_status === VerificationStatus.UNMATCHED
+      unmatchedIncomingTransactions: incStatuses.filter(
+        (i) => i === VerificationStatus.UNMATCHED
       ).length,
     },
     financial: {
@@ -82,9 +88,9 @@ export async function getDashboardSummary(
       overpaidMinor,
     },
     sync: {
-      pendingCount: syncJobs.filter((j) => j.sync_status === SyncStatus.PENDING_SYNC).length,
-      failedCount: syncJobs.filter((j) => j.sync_status === SyncStatus.FAILED).length,
-      syncedCount: syncJobs.filter((j) => j.sync_status === SyncStatus.SYNCED).length,
+      pendingCount: syncStatuses.filter((j) => j === SyncStatus.PENDING_SYNC).length,
+      failedCount: syncStatuses.filter((j) => j === SyncStatus.FAILED).length,
+      syncedCount: syncStatuses.filter((j) => j === SyncStatus.SYNCED).length,
     },
   };
 }

@@ -38,19 +38,33 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient> {
   });
 }
 
+interface CachedAdminProfile {
+  userId: string;
+  email: string;
+  role: AdminRole;
+  fullName: string | null;
+  expiresAt: number;
+}
+
+const ADMIN_PROFILE_TTL_MS = 30_000;
+const adminProfileCache = new Map<string, CachedAdminProfile>();
+let cachedServiceClient: SupabaseClient | null = null;
+
 /**
  * Creates a server-only Supabase admin client using SUPABASE_SERVICE_ROLE_KEY.
  * Must NEVER be imported into client components.
  */
 export function createSupabaseServiceClient(): SupabaseClient {
+  if (cachedServiceClient) return cachedServiceClient;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) {
     throw new Error('Missing Supabase service-role configuration');
   }
-  return createClient(url, serviceKey, {
+  cachedServiceClient = createClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+  return cachedServiceClient;
 }
 
 /**
@@ -75,6 +89,20 @@ export async function getAuthenticatedAdmin(
       return null;
     }
 
+    const now = Date.now();
+    const cached = adminProfileCache.get(user.id);
+    if (cached && cached.expiresAt > now) {
+      if (allowedRoles && !allowedRoles.includes(cached.role)) {
+        return null;
+      }
+      return {
+        userId: cached.userId,
+        email: cached.email,
+        role: cached.role,
+        fullName: cached.fullName,
+      };
+    }
+
     const adminClient = createSupabaseServiceClient();
     const { data: profile, error: profileError } = await adminClient
       .from('admin_users')
@@ -84,10 +112,19 @@ export async function getAuthenticatedAdmin(
       .maybeSingle();
 
     if (profileError || !profile) {
+      adminProfileCache.delete(user.id);
       return null;
     }
 
     const role = profile.role as AdminRole;
+    adminProfileCache.set(user.id, {
+      userId: profile.user_id,
+      email: profile.email,
+      role,
+      fullName: profile.full_name,
+      expiresAt: now + ADMIN_PROFILE_TTL_MS,
+    });
+
     if (allowedRoles && !allowedRoles.includes(role)) {
       return null;
     }

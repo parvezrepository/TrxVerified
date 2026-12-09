@@ -20,6 +20,7 @@ import {
 } from '@trxverified/shared';
 import { StatusBadge } from '@/components/StatusBadge';
 import { QUEUE_COUNT_EVENT } from '@/components/ui/ThemeContext';
+import { invalidateDashboardSummaryCache } from '@/lib/client/summary-cache';
 import { formatBdtLakh } from '@/lib/format-money';
 import { MOCK_REVIEW_SUBMISSIONS, MOCK_UNMATCHED_INCOMING } from '@/lib/mock-data';
 
@@ -39,27 +40,17 @@ export default function ManualReviewPage() {
 
   const loadQueue = useCallback(async () => {
     try {
-      const [nr, dup, pend, unm, ord] = await Promise.all([
-        fetch(`/api/submissions?status=${VerificationStatus.NEEDS_REVIEW}&limit=100`).then((r) =>
-          r.json()
-        ),
-        fetch(`/api/submissions?status=${VerificationStatus.DUPLICATE}&limit=100`).then((r) =>
-          r.json()
-        ),
-        fetch(`/api/submissions?status=${VerificationStatus.PENDING}&limit=100`).then((r) =>
-          r.json()
-        ),
+      const [subsRes, unm, ord] = await Promise.all([
+        fetch(
+          `/api/submissions?statuses=${VerificationStatus.NEEDS_REVIEW},${VerificationStatus.DUPLICATE},${VerificationStatus.PENDING}&limit=200`
+        ).then((r) => r.json()),
         fetch(`/api/incoming-transactions?status=${VerificationStatus.UNMATCHED}&limit=100`).then(
           (r) => r.json()
         ),
         fetch('/api/admin/orders').then((r) => r.json()).catch(() => null),
       ]);
 
-      const merged: PaymentSubmission[] = [
-        ...(nr.success ? nr.data.items : []),
-        ...(dup.success ? dup.data.items : []),
-        ...(pend.success ? pend.data.items : []),
-      ];
+      const merged: PaymentSubmission[] = subsRes.success ? subsRes.data.items : [];
 
       if (merged.length > 0) {
         const firstId = merged[0]?.id ?? null;
@@ -206,8 +197,29 @@ export default function ManualReviewPage() {
         type: 'ok',
         text: `Updated submission to ${json.data.submissionStatus} (audit log recorded).`,
       });
-      window.dispatchEvent(new CustomEvent(QUEUE_COUNT_EVENT, { detail: { delta: -1 } }));
-      await loadQueue();
+      invalidateDashboardSummaryCache();
+
+      const resolvedStatus = json.data.submissionStatus as VerificationStatus;
+      const leavesQueue =
+        resolvedStatus === VerificationStatus.VERIFIED ||
+        resolvedStatus === VerificationStatus.REJECTED;
+
+      if (leavesQueue) {
+        setQueue((prev) => {
+          const remaining = prev.filter((item) => item.id !== subId);
+          setSelectedId((curr) => (curr === subId ? (remaining[0]?.id ?? null) : curr));
+          window.dispatchEvent(
+            new CustomEvent(QUEUE_COUNT_EVENT, { detail: { count: remaining.length } })
+          );
+          return remaining;
+        });
+        if (selectedIncomingId) {
+          setUnmatchedIncoming((prev) => prev.filter((tx) => tx.id !== selectedIncomingId));
+        }
+        void loadQueue();
+      } else {
+        await loadQueue();
+      }
     } finally {
       setSubmitting(false);
     }

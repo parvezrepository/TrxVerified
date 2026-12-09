@@ -361,11 +361,12 @@ export async function syncSummaryTabToSheet(
   ).length;
 
   if (isPerSheetScope) {
-    const verifResults = await Promise.all(
-      scopedSubs.map((s) => repo.getLatestVerificationBySubmission(s.id))
-    );
+    const scopedSubIds = new Set(scopedSubs.map((s) => s.id));
+    const verifPage = await repo.listVerificationRecords({ limit: 1000 });
     const linkedIncomingIds = new Set(
-      verifResults.map((v) => v?.incoming_transaction_id).filter(Boolean)
+      verifPage.items
+        .filter((v) => scopedSubIds.has(v.submission_id) && v.incoming_transaction_id)
+        .map((v) => v.incoming_transaction_id!)
     );
     scopedIncomingCount = linkedIncomingIds.size;
     unmatchedIncomingCount = 0;
@@ -466,22 +467,29 @@ export async function executeSyncJob(
 
   try {
     if (params.sourceType === 'SUBMISSION') {
-      await syncSubmissionRowToSheet(repo, gateway, params.sourceId);
       const latestVerif = await repo.getLatestVerificationBySubmission(params.sourceId);
+      const syncTasks: Array<Promise<void>> = [
+        syncSubmissionRowToSheet(repo, gateway, params.sourceId),
+        syncSummaryTabToSheet(repo, gateway, targetSpreadsheetId),
+      ];
       if (latestVerif) {
-        await syncVerificationRowToSheet(repo, gateway, latestVerif.id);
+        syncTasks.push(syncVerificationRowToSheet(repo, gateway, latestVerif.id));
         if (latestVerif.incoming_transaction_id) {
-          await syncIncomingRowToSheet(repo, gateway, latestVerif.incoming_transaction_id);
+          syncTasks.push(syncIncomingRowToSheet(repo, gateway, latestVerif.incoming_transaction_id));
         }
       }
-      await syncSummaryTabToSheet(repo, gateway, targetSpreadsheetId);
+      await Promise.all(syncTasks);
       await repo.updateSubmissionSyncStatus(params.sourceId, SyncStatus.SYNCED);
     } else if (params.sourceType === 'INCOMING') {
-      await syncIncomingRowToSheet(repo, gateway, params.sourceId);
-      await syncSummaryTabToSheet(repo, gateway, targetSpreadsheetId);
+      await Promise.all([
+        syncIncomingRowToSheet(repo, gateway, params.sourceId),
+        syncSummaryTabToSheet(repo, gateway, targetSpreadsheetId),
+      ]);
     } else if (params.sourceType === 'VERIFICATION') {
-      await syncVerificationRowToSheet(repo, gateway, params.sourceId);
-      await syncSummaryTabToSheet(repo, gateway, targetSpreadsheetId);
+      await Promise.all([
+        syncVerificationRowToSheet(repo, gateway, params.sourceId),
+        syncSummaryTabToSheet(repo, gateway, targetSpreadsheetId),
+      ]);
     } else {
       await syncSummaryTabToSheet(repo, gateway, targetSpreadsheetId);
     }
