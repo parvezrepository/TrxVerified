@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
-import { formatMinorUnits, PublicPreOrderSubmissionSchema } from '@trxverified/shared';
+import {
+  formatMinorUnits,
+  parseAmountToMinorUnits,
+  PublicPreOrderSubmissionSchema,
+} from '@trxverified/shared';
 import type { NextRequest } from 'next/server';
 import { getAuthoritativeRepository } from '@/lib/db';
 import { hasSupabaseConfig } from '@/lib/env';
@@ -56,6 +60,12 @@ export async function POST(request: NextRequest) {
 
     if (!submittedAmount || String(submittedAmount).trim() === '') {
       return apiError('VALIDATION_ERROR', 'Payment amount (BDT) is required for flexible projects', 400);
+    }
+    if (!hasFixed) {
+      const minorCheck = parseAmountToMinorUnits(submittedAmount);
+      if (minorCheck === null || minorCheck <= 0) {
+        return apiError('VALIDATION_ERROR', 'Payment amount must be greater than 0 BDT', 400);
+      }
     }
 
     const submissionId = generatePublicSubmissionId();

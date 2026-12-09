@@ -280,7 +280,12 @@ export default function PublicPreOrderPayPage({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <select
                 value={provider}
-                onChange={(e) => setProvider(e.target.value as PaymentProvider)}
+                onChange={(e) => {
+                  const nextProv = e.target.value as PaymentProvider;
+                  setProvider(nextProv);
+                  const matchingAcc = project.receivingAccounts.find((a) => a.provider === nextProv);
+                  setClaimedReceiverAccount(matchingAcc ? matchingAcc.accountAlias : '');
+                }}
                 className="trx-input px-3 py-2.5 text-sm"
               >
                 {Object.values(PaymentProvider).map((p) => (

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import {
+  OrderPaymentStatus,
   VerificationStatus,
   type PaymentOrder,
   type PaymentSubmission,
@@ -59,7 +60,12 @@ export default function ReportsPage() {
     byProject.set(s.project_id, entry);
   }
 
-  const dueOrders = orders.filter((o) => o.due_amount > 0);
+  const dueOrders = orders.filter(
+    (o) =>
+      o.due_amount > 0 &&
+      o.payment_status !== OrderPaymentStatus.CANCELLED &&
+      (!projectId || o.project_id === projectId)
+  );
   const exportUrl = (format: 'csv' | 'xlsx') =>
     `/api/admin/reports/export?format=${format}${projectId ? `&projectId=${projectId}` : ''}`;
 

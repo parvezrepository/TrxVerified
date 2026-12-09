@@ -38,9 +38,34 @@ function pickField_(rowObj, candidates) {
   return '';
 }
 
+function parseSheetTimestampIso_(rawVal) {
+  if (rawVal instanceof Date) {
+    return isNaN(rawVal.getTime()) ? new Date().toISOString() : rawVal.toISOString();
+  }
+  var text = String(rawVal || '').trim();
+  if (!text) return new Date().toISOString();
+
+  // Handle DD/MM/YYYY [HH:mm[:ss]] common in Bangladesh/UK Google Sheets locales
+  var dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(text);
+  if (dmy) {
+    var d = new Date(
+      Number(dmy[3]),
+      Number(dmy[2]) - 1,
+      Number(dmy[1]),
+      Number(dmy[4] || 0),
+      Number(dmy[5] || 0),
+      Number(dmy[6] || 0)
+    );
+    if (!isNaN(d.getTime())) return d.toISOString();
+  }
+
+  var parsed = new Date(text);
+  return isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+}
+
 function buildSubmissionPayload_(ss, sheet, rowIndex, rowObj, submissionId, defaultProjectCode, fixedAmountFallback) {
-  var timestampRaw = pickField_(rowObj, ['Timestamp', 'Form Submission Timestamp']);
-  var submittedAt = timestampRaw ? new Date(timestampRaw).toISOString() : new Date().toISOString();
+  var rawTs = rowObj['Timestamp'] !== undefined ? rowObj['Timestamp'] : rowObj['Form Submission Timestamp'];
+  var submittedAt = parseSheetTimestampIso_(rawTs);
   var pickedAmount = pickField_(rowObj, ['Submitted Amount', 'Payment Amount (BDT)', 'Amount']);
 
   return {
