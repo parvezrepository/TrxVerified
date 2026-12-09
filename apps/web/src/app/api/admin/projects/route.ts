@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedAdmin } from '@/lib/auth/supabase';
 import { getAuthoritativeRepository } from '@/lib/db';
+import { parseDeleteTargetId } from '@/lib/http/parse-id';
 import { apiError, apiSuccess } from '@/lib/http/response';
 
 const ProjectPatchSchema = z.object({
@@ -125,5 +126,30 @@ export async function PATCH(request: NextRequest) {
   } catch (err) {
     console.error('[PATCH /api/admin/projects]', err);
     return apiError('INTERNAL_ERROR', 'Failed to update project', 500);
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  const admin = await getAuthenticatedAdmin([AdminRole.ADMIN]);
+  if (!admin) return apiError('UNAUTHORIZED', 'Admin role required', 401);
+
+  const id = await parseDeleteTargetId(request);
+  if (!id) return apiError('VALIDATION_ERROR', 'Valid project UUID id is required', 400);
+
+  try {
+    const repo = getAuthoritativeRepository();
+    const result = await repo.deleteProject(id);
+    if (result === 'NOT_FOUND') return apiError('NOT_FOUND', 'Project not found', 404);
+    if (result === 'HAS_RECORDS') {
+      return apiError(
+        'CONFLICT',
+        'Cannot delete a project with existing orders or submissions. Disable it instead.',
+        409
+      );
+    }
+    return apiSuccess({ deleted: true, id }, 200);
+  } catch (err) {
+    console.error('[DELETE /api/admin/projects]', err);
+    return apiError('INTERNAL_ERROR', 'Failed to delete project', 500);
   }
 }

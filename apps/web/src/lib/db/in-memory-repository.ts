@@ -89,6 +89,20 @@ export class InMemoryRepository implements DataRepository {
     return updated;
   }
 
+  async deleteProject(id: string): Promise<'DELETED' | 'NOT_FOUND' | 'HAS_RECORDS'> {
+    if (!this.projects.has(id)) return 'NOT_FOUND';
+    const hasOrders = [...this.orders.values()].some((o) => o.project_id === id);
+    const hasSubmissions = [...this.submissions.values()].some((s) => s.project_id === id);
+    if (hasOrders || hasSubmissions) return 'HAS_RECORDS';
+    for (const [accId, acc] of this.receivingAccounts.entries()) {
+      if (acc.project_id === id) {
+        this.receivingAccounts.set(accId, { ...acc, project_id: null });
+      }
+    }
+    this.projects.delete(id);
+    return 'DELETED';
+  }
+
   async listReceivingAccounts(projectId?: string): Promise<ReceivingAccount[]> {
     const all = [...this.receivingAccounts.values()];
     return projectId ? all.filter((a) => a.project_id === projectId || a.project_id === null) : all;
@@ -117,6 +131,22 @@ export class InMemoryRepository implements DataRepository {
     const record: ReceivingAccount = { ...input, id: crypto.randomUUID(), created_at: this.now() };
     this.receivingAccounts.set(record.id, record);
     return record;
+  }
+
+  async deleteReceivingAccount(id: string): Promise<boolean> {
+    if (!this.receivingAccounts.has(id)) return false;
+    for (const [devId, dev] of this.receivingDevices.entries()) {
+      if (dev.receiving_account_id === id) {
+        this.receivingDevices.set(devId, { ...dev, receiving_account_id: null });
+      }
+    }
+    for (const [txId, tx] of this.incomingTransactions.entries()) {
+      if (tx.receiving_account_id === id) {
+        this.incomingTransactions.set(txId, { ...tx, receiving_account_id: null });
+      }
+    }
+    this.receivingAccounts.delete(id);
+    return true;
   }
 
   async findDeviceByDeviceId(deviceId: string): Promise<ReceivingDeviceWithHash | null> {
@@ -154,6 +184,10 @@ export class InMemoryRepository implements DataRepository {
     this.receivingDevices.set(id, updated);
     const { token_hash: _hash, ...pub } = updated;
     return pub;
+  }
+
+  async deleteDevice(id: string): Promise<boolean> {
+    return this.receivingDevices.delete(id);
   }
 
   async touchDeviceLastSeen(deviceId: string, seenAt: string): Promise<void> {

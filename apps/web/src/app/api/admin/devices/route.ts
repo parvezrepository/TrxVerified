@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { generateDeviceToken, hashDeviceToken } from '@/lib/auth/device';
 import { getAuthenticatedAdmin } from '@/lib/auth/supabase';
 import { getAuthoritativeRepository } from '@/lib/db';
+import { parseDeleteTargetId } from '@/lib/http/parse-id';
 import { apiError, apiSuccess } from '@/lib/http/response';
 
 const DevicePatchSchema = z.object({
@@ -83,5 +84,23 @@ export async function PATCH(request: NextRequest) {
   } catch (err) {
     console.error('[PATCH /api/admin/devices]', err);
     return apiError('INTERNAL_ERROR', 'Failed to update device status', 500);
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  const admin = await getAuthenticatedAdmin([AdminRole.ADMIN]);
+  if (!admin) return apiError('UNAUTHORIZED', 'Admin role required', 401);
+
+  const id = await parseDeleteTargetId(request);
+  if (!id) return apiError('VALIDATION_ERROR', 'Valid device UUID id is required', 400);
+
+  try {
+    const repo = getAuthoritativeRepository();
+    const deleted = await repo.deleteDevice(id);
+    if (!deleted) return apiError('NOT_FOUND', 'Device not found', 404);
+    return apiSuccess({ deleted: true, id }, 200);
+  } catch (err) {
+    console.error('[DELETE /api/admin/devices]', err);
+    return apiError('INTERNAL_ERROR', 'Failed to delete device', 500);
   }
 }

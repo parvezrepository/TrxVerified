@@ -432,5 +432,38 @@ describe('Phase 4 Centralized Matching Engine (Cases 01–10 & Order Totals)', (
     // 3. Updating fixed_amount to null restores flexible amount matching
     const updatedProject = await repo.updateProject(tshirtProject.id, { fixed_amount: null });
     expect(updatedProject?.fixed_amount).toBeNull();
+
+    // 4. Project with submissions cannot be deleted (HAS_RECORDS), while unused project/account/device can
+    expect(await repo.deleteProject(tshirtProject.id)).toBe('HAS_RECORDS');
+
+    const tempProj = await repo.createProject({
+      project_name: 'Temp Unused',
+      project_code: 'TEMP_UNUSED',
+      description: null,
+      is_active: true,
+    });
+    expect(await repo.deleteProject(tempProj.id)).toBe('DELETED');
+    expect(await repo.deleteProject(tempProj.id)).toBe('NOT_FOUND');
+
+    const tempAcc = await repo.createReceivingAccount({
+      provider: PaymentProvider.BKASH,
+      account_alias: 'Temp bKash',
+      account_identifier_masked: '****1234',
+      currency: 'BDT',
+      project_id: null,
+      is_active: true,
+    });
+    const tempDev = await repo.createDevice({
+      device_id: 'DEV-TEMP-01',
+      device_name: 'Temp Phone',
+      token_hash: 'hash-temp',
+      receiving_account_id: tempAcc.id,
+      is_active: true,
+    });
+    expect(await repo.deleteReceivingAccount(tempAcc.id)).toBe(true);
+    const devAfterAccDelete = await repo.findDeviceByDeviceId('DEV-TEMP-01');
+    expect(devAfterAccDelete?.receiving_account_id).toBeNull();
+    expect(await repo.deleteDevice(tempDev.id)).toBe(true);
+    expect(await repo.deleteDevice(tempDev.id)).toBe(false);
   });
 });

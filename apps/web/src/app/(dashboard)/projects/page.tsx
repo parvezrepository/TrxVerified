@@ -178,6 +178,40 @@ export default function ProjectsAndDevicesPage() {
     refreshAll();
   }
 
+  async function toggleProjectActive(project: Project) {
+    setFeedback(null);
+    const res = await fetch('/api/admin/projects', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: project.id, isActive: !project.is_active }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      setFeedback({ type: 'error', text: json.error?.message ?? 'Failed to update project status' });
+      return;
+    }
+    setFeedback({
+      type: 'success',
+      text: `Project ${project.project_code} ${!project.is_active ? 'enabled' : 'disabled'}.`,
+    });
+    refreshAll();
+  }
+
+  async function deleteResource(endpoint: string, id: string, label: string) {
+    if (typeof window !== 'undefined' && !window.confirm(`Delete ${label}? This cannot be undone.`)) {
+      return;
+    }
+    setFeedback(null);
+    const res = await fetch(`${endpoint}?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      setFeedback({ type: 'error', text: json.error?.message ?? `Failed to delete ${label}` });
+      return;
+    }
+    setFeedback({ type: 'success', text: `Deleted ${label}.` });
+    refreshAll();
+  }
+
   const deviceColumns: LedgerColumn<ReceivingDevice>[] = [
     {
       key: 'device_id',
@@ -203,17 +237,26 @@ export default function ProjectsAndDevicesPage() {
       header: 'Status',
       align: 'right',
       render: (d) => (
-        <button
-          type="button"
-          onClick={() => toggleDevice(d)}
-          className={`trx-btn px-3 py-1 text-xs ${
-            d.is_active
-              ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-              : 'border-rose-500/40 text-rose-700 dark:text-rose-300'
-          }`}
-        >
-          {d.is_active ? 'Active (Disable)' : 'Disabled (Enable)'}
-        </button>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => toggleDevice(d)}
+            className={`trx-btn px-3 py-1 text-xs ${
+              d.is_active
+                ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                : 'border-rose-500/40 text-rose-700 dark:text-rose-300'
+            }`}
+          >
+            {d.is_active ? 'Active (Disable)' : 'Disabled (Enable)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => deleteResource('/api/admin/devices', d.id, `device ${d.device_id}`)}
+            className="trx-btn border-rose-500/40 px-2.5 py-1 text-xs text-rose-700 dark:text-rose-300"
+          >
+            Delete
+          </button>
+        </div>
       ),
     },
   ];
@@ -346,15 +389,37 @@ export default function ProjectsAndDevicesPage() {
                   </div>
                 </form>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => startEditProject(p)}
-                  className="trx-btn px-2.5 py-1 text-[11px]"
-                >
-                  {p.fixed_amount != null && p.fixed_amount > 0
-                    ? 'Edit Fixed Amount'
-                    : 'Set Fixed Amount'}
-                </button>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => startEditProject(p)}
+                    className="trx-btn px-2.5 py-1 text-[11px]"
+                  >
+                    {p.fixed_amount != null && p.fixed_amount > 0
+                      ? 'Edit Fixed Amount'
+                      : 'Set Fixed Amount'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleProjectActive(p)}
+                    className={`trx-btn px-2.5 py-1 text-[11px] ${
+                      p.is_active
+                        ? 'border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                        : 'border-amber-500/40 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {p.is_active ? 'Active' : 'Disabled'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      deleteResource('/api/admin/projects', p.id, `project ${p.project_code}`)
+                    }
+                    className="trx-btn border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-700 dark:text-rose-300"
+                  >
+                    Delete
+                  </button>
+                </div>
               )}
             </div>
           ))}
@@ -398,13 +463,28 @@ export default function ProjectsAndDevicesPage() {
         </form>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {accounts.map((a) => (
-            <div key={a.id} className="trx-panel-sub p-3.5 text-sm">
-              <div className="font-semibold">
-                {a.provider} — {a.account_alias}
+            <div key={a.id} className="trx-panel-sub flex items-start justify-between gap-2 p-3.5 text-sm">
+              <div>
+                <div className="font-semibold">
+                  {a.provider} — {a.account_alias}
+                </div>
+                <div className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
+                  {a.account_identifier_masked} ({a.currency})
+                </div>
               </div>
-              <div className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
-                {a.account_identifier_masked} ({a.currency})
-              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  deleteResource(
+                    '/api/admin/receiving-accounts',
+                    a.id,
+                    `account ${a.account_alias}`
+                  )
+                }
+                className="trx-btn border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-700 dark:text-rose-300"
+              >
+                Delete
+              </button>
             </div>
           ))}
         </div>

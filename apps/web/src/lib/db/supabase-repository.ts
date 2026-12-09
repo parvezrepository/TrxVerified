@@ -76,6 +76,30 @@ export class SupabaseRepository implements DataRepository {
     return data;
   }
 
+  async deleteProject(id: string): Promise<'DELETED' | 'NOT_FOUND' | 'HAS_RECORDS'> {
+    const existing = await this.getProjectById(id);
+    if (!existing) return 'NOT_FOUND';
+
+    const [{ count: orderCount, error: orderErr }, { count: subCount, error: subErr }] =
+      await Promise.all([
+        this.db.from('payment_orders').select('id', { count: 'exact', head: true }).eq('project_id', id),
+        this.db
+          .from('payment_submissions')
+          .select('id', { count: 'exact', head: true })
+          .eq('project_id', id),
+      ]);
+    if (orderErr) throw orderErr;
+    if (subErr) throw subErr;
+    if ((orderCount ?? 0) > 0 || (subCount ?? 0) > 0) return 'HAS_RECORDS';
+
+    const { error } = await this.db.from('projects').delete().eq('id', id);
+    if (error) {
+      if (error.code === '23503') return 'HAS_RECORDS';
+      throw error;
+    }
+    return 'DELETED';
+  }
+
   async listReceivingAccounts(projectId?: string): Promise<ReceivingAccount[]> {
     let query = this.db.from('receiving_accounts').select('*').order('created_at', { ascending: false });
     if (projectId) {
@@ -122,6 +146,17 @@ export class SupabaseRepository implements DataRepository {
     return data;
   }
 
+  async deleteReceivingAccount(id: string): Promise<boolean> {
+    const { data, error } = await this.db
+      .from('receiving_accounts')
+      .delete()
+      .eq('id', id)
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    return Boolean(data);
+  }
+
   async findDeviceByDeviceId(deviceId: string): Promise<ReceivingDeviceWithHash | null> {
     const { data, error } = await this.db
       .from('receiving_devices')
@@ -162,6 +197,17 @@ export class SupabaseRepository implements DataRepository {
       .maybeSingle();
     if (error) throw error;
     return data;
+  }
+
+  async deleteDevice(id: string): Promise<boolean> {
+    const { data, error } = await this.db
+      .from('receiving_devices')
+      .delete()
+      .eq('id', id)
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    return Boolean(data);
   }
 
   async touchDeviceLastSeen(deviceId: string, seenAt: string): Promise<void> {

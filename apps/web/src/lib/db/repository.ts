@@ -63,18 +63,21 @@ export interface DataRepository {
       Pick<Project, 'project_name' | 'description' | 'fixed_amount' | 'payment_instructions' | 'is_active'>
     >
   ): Promise<Project | null>;
+  deleteProject(id: string): Promise<'DELETED' | 'NOT_FOUND' | 'HAS_RECORDS'>;
 
   // Receiving Accounts
   listReceivingAccounts(projectId?: string): Promise<ReceivingAccount[]>;
   findReceivingAccountById(id: string): Promise<ReceivingAccount | null>;
   findReceivingAccountByAlias(provider: PaymentProvider, alias: string): Promise<ReceivingAccount | null>;
   createReceivingAccount(input: Omit<ReceivingAccount, 'id' | 'created_at'>): Promise<ReceivingAccount>;
+  deleteReceivingAccount(id: string): Promise<boolean>;
 
   // Receiving Devices
   findDeviceByDeviceId(deviceId: string): Promise<ReceivingDeviceWithHash | null>;
   listDevices(): Promise<ReceivingDevice[]>;
   createDevice(input: Omit<ReceivingDeviceWithHash, 'id' | 'created_at' | 'last_seen_at'>): Promise<ReceivingDevice>;
   updateDeviceStatus(id: string, isActive: boolean): Promise<ReceivingDevice | null>;
+  deleteDevice(id: string): Promise<boolean>;
   touchDeviceLastSeen(deviceId: string, seenAt: string): Promise<void>;
 
   // Orders
