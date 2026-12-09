@@ -154,6 +154,21 @@ export async function syncSubmissionRowToSheet(
   const subIdCol = headerMap.get('Submission ID')!;
   let rowNumber = findRowByKey(rows, subIdCol, sub.submission_id);
 
+  // Fallback for Apps Script calls before SpreadsheetApp.flush() commits Submission ID:
+  // reuse the originating row_N if its Submission ID cell is still blank instead of appending a ghost row.
+  if (!rowNumber && sub.google_sheet_row_reference) {
+    const match = /^row_(\d+)$/.exec(sub.google_sheet_row_reference.trim());
+    if (match) {
+      const refRow = Number(match[1]);
+      if (refRow >= 2 && refRow <= rows.length) {
+        const existingIdInRefRow = (rows[refRow - 1]?.[subIdCol - 1] ?? '').trim();
+        if (existingIdInRefRow === '') {
+          rowNumber = refRow;
+        }
+      }
+    }
+  }
+
   // If the row is missing (e.g., seeded API submission or /pay/[projectCode] submission), append row safely
   if (!rowNumber) {
     const newRow = new Array(Math.max(headerMap.size, ...headerMap.values())).fill('');

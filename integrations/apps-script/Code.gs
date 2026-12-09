@@ -114,6 +114,7 @@ function onFormSubmit(e) {
     var submissionId = existingId || generateImmutableSubmissionId_();
     if (!existingId) {
       sheet.getRange(rowIndex, headerMap['Submission ID']).setValue(submissionId);
+      SpreadsheetApp.flush();
     }
 
     var cfg = getIntegrationConfig_();
@@ -175,6 +176,7 @@ function retryPendingSubmissions() {
           var rowData = readRowAsObject_(sheet, rowIndex);
           var submissionId = String(rowData.rowObj['Submission ID'] || '').trim() || generateImmutableSubmissionId_();
           sheet.getRange(rowIndex, headerMap['Submission ID']).setValue(submissionId);
+          SpreadsheetApp.flush();
 
           var payload = buildSubmissionPayload_(
             ss,

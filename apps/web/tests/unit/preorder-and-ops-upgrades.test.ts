@@ -337,4 +337,43 @@ describe('Pre-order & Operations Upgrades (Features 1–6)', () => {
     expect(verifyDeviceTokenHash(oldToken, stored!.token_hash)).toBe(false);
     expect(verifyDeviceTokenHash(newToken, stored!.token_hash)).toBe(true);
   });
+
+  it('5. Sheet sync reuses originating row_N when Submission ID is not yet flushed, preventing duplicate rows', async () => {
+    await repo.createProject({
+      project_name: 'Form Race Test',
+      project_code: 'RACE_TEST',
+      description: null,
+      is_active: true,
+    });
+
+    const sheets = new MemorySheetsGateway();
+    // Simulate a Google Form row already at row 2 with blank Submission ID (unflushed Apps Script write)
+    await sheets.appendRows('Form responses 4', [
+      ['Timestamp', 'Full Name', 'Transaction ID (TRX ID)', 'Submission ID', 'Verification Status'],
+      ['09/12/2026 16:45:54', 'Hasan', 'QWERTYUIO', '', ''],
+    ]);
+
+    const res = await ingestSubmission(
+      repo,
+      {
+        submissionId: 'SUB-RACE-001',
+        projectCode: 'RACE_TEST',
+        name: 'Hasan',
+        provider: 'BKASH',
+        submittedTrxId: 'QWERTYUIO',
+        submittedAmount: '500.00',
+        googleSheetTab: 'Form responses 4',
+        googleSheetRowReference: 'row_2',
+        formResponseRaw: {},
+      },
+      sheets
+    );
+
+    expect(res.submission.verification_status).toBe(VerificationStatus.PENDING);
+    const rows = await sheets.readRows('Form responses 4');
+    expect(rows.length).toBe(2); // Header + Row 2 only (no duplicate Row 3)
+    const headers = rows[0]!;
+    expect(rows[1]![headers.indexOf('Submission ID')]).toBe('SUB-RACE-001');
+    expect(rows[1]![headers.indexOf('Verification Status')]).toBe(VerificationStatus.PENDING);
+  });
 });
